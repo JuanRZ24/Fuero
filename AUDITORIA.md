@@ -75,11 +75,11 @@ email. Día 1 irrelevante; para multitenant real debería ser único por `(despa
 
 ### [BLOQUEANTE] Secretos reales en el historial de git
 `git log` muestra el `.env` commiteado (commit previo a `3ce597f`) con:
-- `DB_PASSWORD=rootpassword123`
+- `DB_PASSWORD=<REDACTADO>`
 - `GOOGLE_DRIVE_CLIENT_ID=...apps.googleusercontent.com`
 
 Borrarlo del HEAD **no lo borra del historial**. Además `docker-compose.yml:13` tiene
-`POSTGRES_PASSWORD: rootpassword123` en claro.
+`POSTGRES_PASSWORD: <REDACTADO>` en claro.
 - **Fix:** rotar TODOS los secretos expuestos (password de BD, credenciales Google Drive, y el JWT secret de abajo). Purgar el historial (`git filter-repo`) o reescribirlo dado que el repo es chico. Mover `docker-compose` a variables de entorno. Tras rotar, los valores viejos del historial dejan de servir.
 
 ### [BLOQUEANTE] JWT secret hardcodeado

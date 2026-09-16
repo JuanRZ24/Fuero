@@ -6,9 +6,9 @@ services:
     container_name: lexflow_postgres
     restart: always
     environment:
-      POSTGRES_DB: lexflow_db
-      POSTGRES_USER: lexflow_admin
-      POSTGRES_PASSWORD: rootpassword123
+      POSTGRES_DB: ${DB_NAME:?falta DB_NAME en .env}
+      POSTGRES_USER: ${DB_USERNAME:?falta DB_USERNAME en .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?falta DB_PASSWORD en .env}
     ports:
       - "5433:5432"
     volumes:
@@ -16,5 +16,3 @@ services:
 
 volumes:
   postgres_data:
-
-
