@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RestController;
 import com.lexflow.api.model.Despacho;
 import com.lexflow.api.service.DespachoService;
 
-import io.swagger.v3.oas.annotations.parameters.RequestBody;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.util.StringUtils;
 import lombok.Data;
 
 @RestController
@@ -42,7 +43,11 @@ public class DespachoController {
 
     @PostMapping
     public ResponseEntity<Despacho> createDespacho(@RequestBody Despacho nuevoDespacho){
-        despachoService.saveDespacho(nuevoDespacho);
-        return ResponseEntity.status(HttpStatus.CREATED).body(nuevoDespacho);
+        if (!StringUtils.hasText(nuevoDespacho.getNombre())) {
+            return ResponseEntity.badRequest().build();
+        }
+        Despacho despacho = Despacho.builder().nombre(nuevoDespacho.getNombre())
+                .rfc(nuevoDespacho.getRfc()).build();
+        return ResponseEntity.status(HttpStatus.CREATED).body(despachoService.saveDespacho(despacho));
     }
 }

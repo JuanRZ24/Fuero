@@ -1,14 +1,12 @@
 package com.lexflow.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.lexflow.api.model.EtapaProcesal;
 
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.time.LocalDate;
 import java.util.Map;
 
 @Data
@@ -19,6 +17,7 @@ public class AsuntoDTO {
     
     private Long id;
     private String actoImpugnar;
+    // En una edición, la cadena vacía elimina la descripción.
     private String descripcion;
     
     // 🔥 MAGIA JACKSON 1: Este se ignora al guardar, pero se envía al leer (GET)
@@ -37,6 +36,7 @@ public class AsuntoDTO {
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Long tipoAsuntoId;
 
+    // ACTIVO al crear. En PUT se admite ACTIVO o CERRADO.
     private String estado;
 
     private Long etapaProcesalId;
@@ -45,6 +45,7 @@ public class AsuntoDTO {
     private EtapaProcesalDTO etapaActual;
 
  
+    // Se combinan por clave. Un valor null elimina esa clave.
     private Map<String, Object> camposDinamicos;
 
 

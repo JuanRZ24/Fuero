@@ -5,6 +5,8 @@ import com.lexflow.api.dto.LoginRequest;
 import com.lexflow.api.dto.RegistroDespachoRequest;
 import com.lexflow.api.service.AuthService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -28,7 +30,18 @@ public class AuthController {
 
     @PostMapping("/registro")
     public ResponseEntity<AuthResponse> registrarDespacho(@RequestBody RegistroDespachoRequest request) {
-        AuthResponse response = authService.registerNewDespacho(request);
-        return ResponseEntity.ok(response);
+        if (!StringUtils.hasText(request.getNombreDespacho()) || !StringUtils.hasText(request.getNombreAbogado())
+                || !StringUtils.hasText(request.getEmail()) || !StringUtils.hasText(request.getPassword())) {
+            return ResponseEntity.badRequest().body(AuthResponse.builder()
+                    .mensaje("Se requieren despacho, abogado, correo y contraseña.").build());
+        }
+        try {
+            return ResponseEntity.ok(authService.registerNewDespacho(request));
+        } catch (DataIntegrityViolationException ex) {
+            if (ex.getMostSpecificCause() instanceof java.sql.SQLException sql && "23505".equals(sql.getSQLState())) {
+                return ResponseEntity.status(409).body(AuthResponse.builder().mensaje("Registro duplicado.").build());
+            }
+            throw ex;
+        }
     }
 }

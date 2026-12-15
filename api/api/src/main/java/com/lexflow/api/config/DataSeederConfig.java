@@ -5,6 +5,7 @@ import com.lexflow.api.model.TipoAsunto;
 import com.lexflow.api.repository.EtapaProcesalRepository;
 import com.lexflow.api.repository.TipoAsuntoRepository;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -14,6 +15,7 @@ import java.util.List;
 public class DataSeederConfig {
 
     @Bean
+    @ConditionalOnProperty(name = "fuero.seed-catalogos", havingValue = "true")
     CommandLineRunner inicializarCatalogos(TipoAsuntoRepository tipoRepo, EtapaProcesalRepository etapaRepo) {
         return args -> {
             // Solo insertamos si la tabla de Tipos de Asunto está vacía

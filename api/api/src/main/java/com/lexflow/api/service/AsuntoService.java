@@ -1,9 +1,13 @@
 package com.lexflow.api.service;
 
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.lexflow.api.dto.AsuntoDTO;
 import com.lexflow.api.dto.ClienteDTO;
@@ -12,7 +16,6 @@ import com.lexflow.api.dto.TipoAsuntoDTO;
 import com.lexflow.api.model.Asunto;
 import com.lexflow.api.model.AsuntoUsuario;
 import com.lexflow.api.model.AsuntoUsuarioId;
-import com.lexflow.api.model.Cliente;
 import com.lexflow.api.model.Documento;
 import com.lexflow.api.model.EtapaProcesal;
 import com.lexflow.api.model.TipoAsunto;
@@ -32,6 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Slf4j
 public class AsuntoService {
+    // La descripción vive en el JSONB existente y solo se expone como propiedad del DTO.
+    private static final String DESCRIPCION = "_fuero_descripcion";
     
 
     private final EtapaProcesalRepository etapaProcesalRepository;
@@ -76,22 +81,25 @@ public class AsuntoService {
                     .build();
         }
         EtapaProcesalDTO etapaDTO = null;
-if (asunto.getEtapaActual() != null) {
-    etapaDTO = EtapaProcesalDTO.builder()
-            .id(asunto.getEtapaActual().getId())
-            .nombre(asunto.getEtapaActual().getNombre())
-            .build();
-}
+        if (asunto.getEtapaActual() != null) {
+            etapaDTO = EtapaProcesalDTO.builder()
+                    .id(asunto.getEtapaActual().getId())
+                    .nombre(asunto.getEtapaActual().getNombre())
+                    .build();
+        }
 
+        Map<String, Object> campos = copiarCampos(asunto);
+        Object descripcion = campos.remove(DESCRIPCION);
         return AsuntoDTO.builder()
+                .descripcion(descripcion instanceof String texto ? texto : null)
                 .id(asunto.getId())
                 .actoImpugnar(asunto.getActoImpugnar())
                 .cliente(clienteDTO)
                 .tipoAsunto(typeDTO)
-                .estado(asunto.getEstado())
+                .estado(asunto.getEstado() == null ? Asunto.ACTIVO : asunto.getEstado())
                 .etapaActual(etapaDTO)
                 .etapaProcesalId(asunto.getEtapaActual() != null ? asunto.getEtapaActual().getId() : null)
-                .camposDinamicos(asunto.getCamposDinamicos())
+                .camposDinamicos(campos)
                 .build();
     }
 
@@ -114,57 +122,79 @@ if (asunto.getEtapaActual() != null) {
     @Transactional
     public AsuntoDTO save(AsuntoDTO dto) {
         if (dto.getClienteId() == null) {
-            throw new RuntimeException("Error: El clienteId es obligatorio");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El clienteId es obligatorio");
         }
-
-        Cliente client = clienteRepository.findById(dto.getClienteId())
-                .orElseThrow(() -> new RuntimeException("Error: El cliente no existe"));
-
-        TipoAsunto type = tipoAsuntoRepository.findById(dto.getTipoAsuntoId())
-                .orElseThrow(() -> new RuntimeException("Error: El tipo de asunto no existe"));
-        
-        EtapaProcesal etapa = etapaProcesalRepository.findById(dto.getEtapaProcesalId())
-        .orElseThrow(() -> new RuntimeException("Error: La etapa procesal no existe"));
-
-Asunto newAsunto = Asunto.builder()
-        .actoImpugnar(dto.getActoImpugnar())
-        .cliente(client)
-        .tipoAsunto(type)
-        .camposDinamicos(dto.getCamposDinamicos())
-        .etapaActual(etapa)
-        .build();        
-
-       
-
-        Asunto savedAsunto = asuntoRepository.save(newAsunto);
-
-        return mapToDTO(savedAsunto);
+        if (dto.getTipoAsuntoId() == null || dto.getEtapaProcesalId() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Se requieren tipoAsuntoId y etapaProcesalId");
+        }
+        if (dto.getEstado() != null && !Asunto.ACTIVO.equals(dto.getEstado())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Un asunto nuevo debe estar ACTIVO");
+        }
+        Asunto asunto = Asunto.builder().build();
+        aplicarCambios(asunto, dto);
+        return mapToDTO(asuntoRepository.save(asunto));
     }
 
-    
     @Transactional
-    public AsuntoDTO update(Long id, AsuntoDTO updatedDto) {
-        Asunto existingAsunto = asuntoRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Error: Asunto no encontrado"));
+    public AsuntoDTO update(Long id, AsuntoDTO dto) {
+        Asunto asunto = asuntoRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Asunto no encontrado"));
+        aplicarCambios(asunto, dto);
+        return mapToDTO(asuntoRepository.save(asunto));
+    }
 
-        if (updatedDto.getActoImpugnar() != null) {
-            existingAsunto.setActoImpugnar(updatedDto.getActoImpugnar());
+    private void aplicarCambios(Asunto asunto, AsuntoDTO dto) {
+        if (dto.getEstado() != null) {
+            if (!Asunto.ACTIVO.equals(dto.getEstado()) && !Asunto.CERRADO.equals(dto.getEstado())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado esperado ACTIVO o CERRADO");
+            }
+            asunto.setEstado(dto.getEstado());
         }
-
-        if (updatedDto.getClienteId() != null) {
-            Cliente client = clienteRepository.findById(updatedDto.getClienteId())
-                    .orElseThrow(() -> new RuntimeException("Cliente no encontrado"));
-            existingAsunto.setCliente(client);
+        if (dto.getTipoAsuntoId() != null || dto.getEtapaProcesalId() != null) {
+            TipoAsunto tipo = dto.getTipoAsuntoId() == null ? asunto.getTipoAsunto()
+                    : tipoAsuntoRepository.findById(dto.getTipoAsuntoId())
+                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tipo no encontrado"));
+            EtapaProcesal etapa = dto.getEtapaProcesalId() == null ? asunto.getEtapaActual()
+                    : etapaProcesalRepository.findById(dto.getEtapaProcesalId())
+                            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Etapa no encontrada"));
+            if (etapa == null || !etapa.getTipoAsunto().getId().equals(tipo.getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La etapa no corresponde al tipo de asunto");
+            }
+            asunto.setTipoAsunto(tipo);
+            asunto.setEtapaActual(etapa);
         }
-
-        if (updatedDto.getTipoAsuntoId() != null) {
-            TipoAsunto type = tipoAsuntoRepository.findById(updatedDto.getTipoAsuntoId())
-                    .orElseThrow(() -> new RuntimeException("Tipo de Asunto no encontrado"));
-            existingAsunto.setTipoAsunto(type);
+        if (dto.getClienteId() != null) {
+            asunto.setCliente(clienteRepository.findById(dto.getClienteId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cliente no encontrado")));
         }
+        if (dto.getActoImpugnar() != null) {
+            asunto.setActoImpugnar(dto.getActoImpugnar());
+        }
+        if (dto.getCamposDinamicos() != null || dto.getDescripcion() != null) {
+            actualizarCampos(asunto, dto);
+        }
+    }
 
-        Asunto savedAsunto = asuntoRepository.save(existingAsunto);
-        return mapToDTO(savedAsunto);
+    private void actualizarCampos(Asunto asunto, AsuntoDTO dto) {
+        Map<String, Object> campos = copiarCampos(asunto);
+        if (dto.getCamposDinamicos() != null) {
+            if (dto.getCamposDinamicos().containsKey(DESCRIPCION)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Clave reservada " + DESCRIPCION);
+            }
+            dto.getCamposDinamicos().forEach((clave, valor) -> campos.compute(clave, (k, anterior) -> valor));
+        }
+        if (dto.getDescripcion() != null) {
+            if (dto.getDescripcion().isBlank()) {
+                campos.remove(DESCRIPCION);
+            } else {
+                campos.put(DESCRIPCION, dto.getDescripcion());
+            }
+        }
+        asunto.setCamposDinamicos(campos);
+    }
+
+    private Map<String, Object> copiarCampos(Asunto asunto) {
+        return asunto.getCamposDinamicos() == null ? new HashMap<>() : new HashMap<>(asunto.getCamposDinamicos());
     }
 
     @Transactional

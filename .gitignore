@@ -44,3 +44,4 @@ env/
 .DS_Store
 Thumbs.db
 application.properties
+!/api/api/src/main/resources/application.properties

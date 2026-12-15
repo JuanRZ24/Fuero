@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.lexflow.api.dto.AsuntoDTO;
-import com.lexflow.api.model.Asunto;
 import com.lexflow.api.model.Usuario;
 import com.lexflow.api.service.AsuntoService;
 
@@ -49,6 +48,7 @@ public class AsuntoController {
     }
 
 
+    /** Actualización parcial, incluido el cierre o la reapertura mediante estado. */
     @PutMapping("/{id}")
     public ResponseEntity<AsuntoDTO> updateAsunto(@PathVariable Long id, @RequestBody AsuntoDTO dto) {
         return ResponseEntity.ok(asuntoService.update(id, dto));

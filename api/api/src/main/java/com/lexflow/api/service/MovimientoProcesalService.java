@@ -47,6 +47,7 @@ public class MovimientoProcesalService {
         MovimientoProcesal newMovement = MovimientoProcesal.builder()
                 .titulo(request.getTitulo())
                 .descripcion(request.getDescripcion())
+                .fechaMovimiento(request.getFechaMovimiento())
                 .fechaVencimiento(request.getFechaVencimiento())
                 .asunto(asunto)
                 .creadoPor(creator)

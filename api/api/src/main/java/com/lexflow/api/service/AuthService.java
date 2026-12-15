@@ -46,9 +46,10 @@ public class AuthService {
         
         admin.setPasswordHash(passwordEncoder.encode(request.getPassword()));
         admin.setRol(RolUsuario.ADMINISTRADOR); 
-        admin.setDespacho(savedDespacho); 
-        
-        usuarioRepository.save(admin);
+        admin.setDespacho(savedDespacho);
+        admin.setDespachoId(savedDespacho.getId());
+        usuarioRepository.insertarAdministradorInicial(savedDespacho.getId(), admin.getNombre(),
+                admin.getEmail(), admin.getPasswordHash());
 
         String token = jwtService.generarToken(admin);
         

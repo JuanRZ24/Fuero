@@ -71,9 +71,14 @@ public class Asunto {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
-    @Column(name = "estado", length = 50)
-    private String estado = "ACTIVO";
+    public static final String ACTIVO = "ACTIVO";
+    public static final String CERRADO = "CERRADO";
 
+    @Builder.Default
+    @Column(name = "estado", length = 50)
+    private String estado = ACTIVO;
+
+    @Builder.Default
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "campos_dinamicos", columnDefinition = "jsonb")
     private Map<String, Object> camposDinamicos = new HashMap<>();
