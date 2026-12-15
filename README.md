@@ -26,6 +26,27 @@ La primera ejecución puede descargar Maven y dependencias. Las pruebas usan H2 
 - `PUT /api/clientes/{id}` actualiza nombre, email y teléfono. Ejemplo de cambio parcial en el cuerpo de la petición `{"email":"contacto@example.test","telefono":"456"}`. Los campos omitidos o nulos se conservan. Usa una cadena vacía para borrar el teléfono. Nombre o correo en blanco devuelven 400. Un correo duplicado devuelve 409 y se revierte la edición completa.
 - `GET /api/plantillas/{id}` incluye el booleano `requerido` de cada campo. El listado general sigue mostrando un resumen.
 
+## Revisión documental
+
+1. Sube el documento por `POST /api/documentos` con los campos multipart `archivo`, `asuntoId`, `etapaId` y, opcionalmente, `descripcion`. El historial arranca en `PENDIENTE`.
+2. Envía `{"estado":"EN_REVISION","observaciones":"Listo para revisar"}` a `PUT /api/documentos/{id}/estado`. Las observaciones son opcionales.
+3. Un coordinador o administrador decide entre `APROBADO`, `RECHAZADO` y `CORRECCION`. Desde rechazo se puede volver a corrección. La aprobación es final. Repetir el estado no agrega otro evento. Una transición inválida devuelve 409.
+4. En corrección, usa `POST /api/documentos/{id}/correccion` con `archivo` y, opcionalmente, `observaciones` en multipart. La nueva versión pasa a revisión. Para reenviar sin cambiar el archivo usa el cambio de estado.
+5. Consulta `GET /api/documentos/{id}/historial`. Para descargar una versión, solicita `GET /api/documentos/{id}/historial/{evento}/descargar` con el ID del evento. La ruta `GET /api/documentos/{id}/descargar` apunta a la versión actual.
+
+Cerrar el asunto conserva sus versiones. Eliminarlo solicita el borrado de los archivos después de confirmar la transacción. Los documentos anteriores a esta función no reciben eventos retroactivos.
+
+### Prueba opcional con MinIO local
+
+Con el ejecutable de MinIO disponible, desde `api/api` en PowerShell:
+
+```powershell
+$env:FUERO_MINIO_BIN = (Resolve-Path .\target\minio.exe).Path
+.\mvnw.cmd "-Dtest=MinioLocalIT" test
+```
+
+Ajusta la ruta si el ejecutable está en otra carpeta. La prueba crea un servidor temporal de uso local, comprueba el contenido de dos archivos con el mismo nombre y detiene el proceso. La suite normal usa almacenamiento simulado.
+
 ## Usar una base PostgreSQL existente
 
 1. Copia `.env.example` a `.env` en la raíz si todavía no existe.

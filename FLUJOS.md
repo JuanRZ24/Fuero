@@ -1,4 +1,18 @@
-# Fuero · Estado después de P2
+# Fuero · Estado después de P3
+
+**14 de 14 recorridos funcionales probados en local.** Queda pendiente validar la instalación del servidor con PostgreSQL y MinIO juntos. Esta cifra describe los recorridos de la API y no mide la preparación para producción.
+
+## Documentos
+
+- [Prueba HTTP](api/api/src/test/java/com/lexflow/api/RevisionDocumentoHttpTest.java) con H2 y almacenamiento simulado. Verifica la carga inicial, rechazo de aprobación anticipada, revisión, rechazo, corrección con otro archivo y aprobación. Comprueba el historial cronológico, las notas, el autor, el enlace de la versión original y la eliminación de ambas versiones al borrar el asunto de prueba.
+- [Prueba de almacenamiento](api/api/src/test/java/com/lexflow/api/MinioLocalIT.java) con un proceso real de MinIO en la computadora local. Comprueba dos archivos con el mismo nombre, el contenido descargado por URL temporal y la eliminación en el bucket de prueba.
+- El administrador y el coordinador pueden decidir una revisión. Se eligió la aprobación como estado final. Los documentos existentes no reciben un historial inventado de eventos pasados.
+
+Los pasos para repetir las pruebas se encuentran en el [README](README.md). Las mediciones que siguen corresponden a fases anteriores.
+
+---
+
+## Histórico de P2
 
 **13 de 14 flujos completos en el alcance probado del backend.** Queda parcial el flujo documental, que requiere comprobar MinIO real e implementar revisión e historial.
 

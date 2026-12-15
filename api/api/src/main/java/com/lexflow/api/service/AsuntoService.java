@@ -24,15 +24,19 @@ import com.lexflow.api.repository.AsuntoRepository;
 import com.lexflow.api.repository.AsuntoUsuarioRepository;
 import com.lexflow.api.repository.ClienteRepository;
 import com.lexflow.api.repository.EtapaProcesalRepository;
-import com.lexflow.api.repository.TareaRepository;
+import com.lexflow.api.repository.HistorialEstadoDocumentoRepository;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.HashSet;
+import lombok.RequiredArgsConstructor;
 import com.lexflow.api.repository.TipoAsuntoRepository;
 import com.lexflow.api.repository.UsuarioRepository;
-import com.lexflow.api.repository.VencimientoRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 
 
 @Service
+@RequiredArgsConstructor
 @Slf4j
 public class AsuntoService {
     // La descripción vive en el JSONB existente y solo se expone como propiedad del DTO.
@@ -45,21 +49,9 @@ public class AsuntoService {
     private final UsuarioRepository usuarioRepository;
     private final TipoAsuntoRepository tipoAsuntoRepository;
     private final AsuntoUsuarioRepository asuntoUsuarioRepository;
-    private final VencimientoRepository vencimientoRepository;
-    private final TareaRepository tareaRepository;
     private final StorageService storageService;
+    private final HistorialEstadoDocumentoRepository historial;
 
-    public AsuntoService (AsuntoRepository asuntoRepository,TareaRepository tareaRepository, ClienteRepository clienteRepository,VencimientoRepository vencimientoRepository, TipoAsuntoRepository tipoAsuntoRepository, UsuarioRepository usuarioRepository, AsuntoUsuarioRepository asuntoUsuarioRepository,StorageService storageService, EtapaProcesalRepository etapaProcesalRepository){
-        this.asuntoRepository = asuntoRepository;
-        this.clienteRepository = clienteRepository;
-        this.usuarioRepository = usuarioRepository;
-        this.vencimientoRepository = vencimientoRepository;
-        this.tipoAsuntoRepository = tipoAsuntoRepository;
-        this.asuntoUsuarioRepository = asuntoUsuarioRepository;
-        this.etapaProcesalRepository = etapaProcesalRepository;
-        this.tareaRepository = tareaRepository;
-        this.storageService = storageService;
-    }
 
 
     private AsuntoDTO mapToDTO(Asunto asunto) {
@@ -202,17 +194,24 @@ public class AsuntoService {
         Asunto asunto = asuntoRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Asunto no encontrado"));
 
-            if (asunto.getDocumentos() != null && !asunto.getDocumentos().isEmpty()) {
-            for (Documento doc : asunto.getDocumentos()) {
-                try {
-                    storageService.deleteFile(doc.getRutaArchivo());
-                } catch (Exception e) {
-                    log.error("Fallo al borrar archivo físico huérfano: {}", doc.getRutaArchivo());
+        var rutas = new HashSet<String>();
+        for (Documento doc : asunto.getDocumentos()) {
+            if (doc.getRutaArchivo() != null) rutas.add(doc.getRutaArchivo());
+            rutas.addAll(historial.rutasDeVersiones(doc.getId()));
+        }
+        asuntoRepository.delete(asunto);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                for (String ruta : rutas) {
+                    try {
+                        storageService.deleteFile(ruta);
+                    } catch (RuntimeException error) {
+                        log.error("No se pudo eliminar la versión {}", ruta, error);
+                    }
                 }
             }
-        }
-
-        asuntoRepository.delete(asunto);
+        });
 
         return true;
     }

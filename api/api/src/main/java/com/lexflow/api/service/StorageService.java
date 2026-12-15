@@ -16,6 +16,7 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
 import java.time.Duration;
+import java.util.UUID;
 
 import java.io.IOException;
 
@@ -37,8 +38,7 @@ public class StorageService {
             throw new RuntimeException("Acceso denegado: No se detectó un despacho activo.");
         }
 
-        String minioPath = String.format("despacho_%d/asunto_%d/%s", 
-                despachoId, asuntoId, archivo.getOriginalFilename());
+        String minioPath = "despacho_%d/asunto_%d/%s".formatted(despachoId, asuntoId, UUID.randomUUID());
 
         try {
             PutObjectRequest putObjectRequest = PutObjectRequest.builder()

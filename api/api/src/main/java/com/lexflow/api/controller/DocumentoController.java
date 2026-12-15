@@ -1,7 +1,10 @@
 package com.lexflow.api.controller;
 
 import com.lexflow.api.dto.DocumentoDTO;
+import com.lexflow.api.dto.HistorialDocumentoDTO;
+import com.lexflow.api.model.EstadoDoc;
 import com.lexflow.api.service.DocumentoService;
+import com.lexflow.api.service.RevisionDocumentoService;
 import lombok.RequiredArgsConstructor;
 
 import java.util.List;
@@ -19,6 +22,31 @@ import org.springframework.web.multipart.MultipartFile;
 public class DocumentoController {
 
     private final DocumentoService documentoService;
+    private final RevisionDocumentoService revisiones;
+
+    public record CambioEstado(EstadoDoc estado, String observaciones) {}
+
+    @PutMapping("/{id}/estado")
+    public ResponseEntity<Void> cambiarEstado(@PathVariable Long id, @RequestBody CambioEstado cambio) {
+        revisiones.cambiarEstado(id, cambio.estado(), cambio.observaciones());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/historial")
+    public List<HistorialDocumentoDTO> historial(@PathVariable Long id) {
+        return revisiones.historial(id);
+    }
+
+    @GetMapping("/{id}/historial/{evento}/descargar")
+    public Map<String, String> descargarVersion(@PathVariable Long id, @PathVariable Long evento) {
+        return Map.of("url", revisiones.descargarVersion(id, evento));
+    }
+
+    @PostMapping(value = "/{id}/correccion", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public DocumentoDTO subirCorreccion(@PathVariable Long id, @RequestParam MultipartFile archivo,
+                                        @RequestParam(required = false) String observaciones) {
+        return documentoService.subirCorreccion(id, archivo, observaciones);
+    }
 
     @GetMapping
     public ResponseEntity<List<DocumentoDTO>> getAllDocumentos() {
@@ -32,15 +60,8 @@ public class DocumentoController {
             @RequestParam("etapaId") Long etapaId,
             @RequestParam("archivo") MultipartFile archivo,
             @RequestParam(value = "descripcion", required = false) String descripcion) {
-        try {
-            DocumentoDTO dto = documentoService.createAndUploadDocument(asuntoId, etapaId, archivo, descripcion);
-            
-            return ResponseEntity.status(HttpStatus.CREATED).body(dto);
-        } catch (Exception e) {
-            System.err.println("❌ Error al subir documento: " + e.getClass().getSimpleName() + " - " + e.getMessage());
-            e.printStackTrace();
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
-        }
+        DocumentoDTO dto = documentoService.createAndUploadDocument(asuntoId, etapaId, archivo, descripcion);
+        return ResponseEntity.status(HttpStatus.CREATED).body(dto);
     }
 
     @GetMapping("/{id}")
