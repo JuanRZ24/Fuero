@@ -89,7 +89,8 @@ public List<PlantillaDTO> getPlantillasByDespacho() {
                 .id(c.getId())
                 .nombreLabel(c.getNombreLabel())
                 .nombreKey(c.getNombreKey())
-                .tipo(c.getTipo()) 
+                .tipo(c.getTipo())
+                .requerido(c.isRequerido())
                 .build();
     }
 }

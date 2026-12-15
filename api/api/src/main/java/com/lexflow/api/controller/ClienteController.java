@@ -46,6 +46,7 @@ public class ClienteController {
         return ResponseEntity.status(HttpStatus.CREATED).body(nuevoCliente);
     }
 
+    /** Actualiza nombre, email y teléfono. Los campos omitidos o nulos se conservan. */
     @PutMapping("/{id}")
     public ResponseEntity<Cliente> updateCliente(@PathVariable Long id, @RequestBody Cliente clienteActualizado) {
         return clienteService.update(id, clienteActualizado)

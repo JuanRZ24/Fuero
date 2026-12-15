@@ -20,6 +20,12 @@ La primera ejecución puede descargar Maven y dependencias. Las pruebas usan H2 
 - `PUT /api/asuntos/{id}` acepta cambios parciales. Para cerrar envía `{"estado":"CERRADO"}`. Para reabrir envía `{"estado":"ACTIVO"}`. El cierre conserva los movimientos. Cambiar de etapa requiere que pertenezca al tipo de asunto resultante.
 - Los valores de `camposDinamicos` se combinan por clave. Un valor `null` elimina esa clave. Para borrar la descripción envía `{"descripcion":""}`. La API reserva `_fuero_descripcion` dentro del JSONB para guardar la descripción sin modificar el esquema.
 
+## Kanban, clientes y plantillas
+
+- Para mover una tarjeta, usa `PUT /api/tareas/{id}/estado` con `{"estado":"EN_PROGRESO"}`. Admite `PENDIENTE`, `EN_PROGRESO` y `COMPLETADA`. Se puede volver a cualquier columna. Devuelve 204, 400 para estados inválidos y 404 si la tarea no existe. Consulta el tablero con `GET /api/tareas`.
+- `PUT /api/clientes/{id}` actualiza nombre, email y teléfono. Ejemplo de cambio parcial en el cuerpo de la petición `{"email":"contacto@example.test","telefono":"456"}`. Los campos omitidos o nulos se conservan. Usa una cadena vacía para borrar el teléfono. Nombre o correo en blanco devuelven 400. Un correo duplicado devuelve 409 y se revierte la edición completa.
+- `GET /api/plantillas/{id}` incluye el booleano `requerido` de cada campo. El listado general sigue mostrando un resumen.
+
 ## Usar una base PostgreSQL existente
 
 1. Copia `.env.example` a `.env` en la raíz si todavía no existe.

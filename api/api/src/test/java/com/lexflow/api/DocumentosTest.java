@@ -11,6 +11,8 @@ import com.lexflow.api.service.PlantillaService;
 import com.lexflow.api.service.StorageService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
@@ -49,10 +51,11 @@ class DocumentosTest {
         despachos.deleteById(id);
     }
 
-    @Test
-    void creaListaYRecuperaPlantillaConCampos() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void creaListaYRecuperaPlantillaConCampos(boolean requerido) {
         CampoPlantillaDTO monto = CampoPlantillaDTO.builder().nombreLabel("Monto demandado")
-                .nombreKey("monto").tipo(TipoCampo.NUMERO).requerido(true).build();
+                .nombreKey("monto").tipo(TipoCampo.NUMERO).requerido(requerido).build();
         PlantillaDTO creada = plantillas.createPlantilla(PlantillaDTO.builder()
                 .nombre("Demanda").descripcion("Cobro de deuda").campos(List.of(monto)).build());
         em.flush();
@@ -67,8 +70,8 @@ class DocumentosTest {
         assertEquals("Monto demandado", campo.getNombreLabel());
         assertEquals("monto", campo.getNombreKey());
         assertEquals(TipoCampo.NUMERO, campo.getTipo());
-        // El mapeo de lectura todavía omite requerido. Verificamos su persistencia en BD.
-        assertTrue(em.find(CampoPlantilla.class, campo.getId()).isRequerido());
+        assertEquals(requerido, em.find(CampoPlantilla.class, campo.getId()).isRequerido());
+        assertEquals(requerido, campo.isRequerido());
     }
 
     @Test

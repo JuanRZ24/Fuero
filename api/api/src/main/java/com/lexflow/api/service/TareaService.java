@@ -5,9 +5,11 @@ import java.util.Optional;
 
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.lexflow.api.dto.TareaRequestDTO;
 import com.lexflow.api.model.Asunto;
+import com.lexflow.api.model.EstadoTarea;
 import com.lexflow.api.model.Tarea;
 import com.lexflow.api.model.Usuario;
 import com.lexflow.api.repository.AsuntoRepository;
@@ -41,13 +43,22 @@ public class TareaService {
     }
 
 
-  public Tarea createTarea(TareaRequestDTO dto) {
+    @Transactional
+    public boolean cambiarEstado(Long id, EstadoTarea estado) {
+        var tarea = tareaRepository.findById(id);
+        if (tarea.isEmpty()) {
+            return false;
+        }
+        tarea.get().setEstado(estado);
+        return true;
+    }
+
+    public Tarea createTarea(TareaRequestDTO dto) {
         
         Asunto asunto = asuntoRepository.findById(dto.getAsuntoId())
                 .orElseThrow(() -> new RuntimeException("Error: El asunto no existe."));
 
         String loggedEmail = SecurityContextHolder.getContext().getAuthentication().getName();
-        System.out.println("📢 ATENCIÓN: El token dice que el usuario es: [" + loggedEmail + "]");
         
         Usuario creator = usuarioRepository.findByEmail(loggedEmail)
                 .orElseThrow(() -> new RuntimeException("Error: Usuario creador no encontrado en la base de datos."));

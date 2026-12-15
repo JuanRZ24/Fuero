@@ -53,6 +53,79 @@ class FlujoLegalHttpTest {
     }
 
     @Test
+    void kanbanConservaElEstadoAlRecargar() throws Exception {
+        token = enviar("POST", "auth/registro", registro("kanban@example.test"), 200).get("token").asString();
+        var usuario = consultar("usuarios").get(0);
+        var cliente = enviar("POST", "clientes", """
+                {"nombre":"Cliente Kanban","email":"tablero@example.test"}
+                """, 201);
+        var tipo = consultar("tipo-asunto").get(0).get("id");
+        var etapa = consultar("etapas/tipo-asunto/" + tipo).get(0).get("id");
+        var asunto = enviar("POST", "asuntos", """
+                {"clienteId":%s,"tipoAsuntoId":%s,"etapaProcesalId":%s,"actoImpugnar":"Multa"}
+                """.formatted(cliente.get("id"), tipo, etapa), 200);
+        var tarea = enviar("POST", "tareas", """
+                {"titulo":"Revisar","asuntoId":%s,"usuarioAsignadoId":%s}
+                """.formatted(asunto.get("id"), usuario.get("id")), 201);
+        assertEquals("PENDIENTE", tarea.get("estado").asString());
+        String ruta = "tareas/" + tarea.get("id");
+        for (String estado : new String[]{"EN_PROGRESO", "COMPLETADA", "COMPLETADA", "PENDIENTE"}) {
+            enviar("PUT", ruta + "/estado", json.writeValueAsString(java.util.Map.of("estado", estado)), 204);
+            var detalle = consultar(ruta);
+            assertEquals(estado, detalle.get("estado").asString());
+            assertEquals(usuario.get("id"), detalle.at("/usuarioAsignado/id"));
+            assertEquals(estado, consultar("tareas").get(0).get("estado").asString());
+        }
+        enviar("PUT", ruta + "/estado", "{}", 400);
+        enviar("PUT", ruta + "/estado", "{\"estado\":\"OTRO\"}", 400);
+        enviar("PUT", "tareas/99999/estado", "{\"estado\":\"COMPLETADA\"}", 404);
+        assertEquals("PENDIENTE", consultar(ruta).get("estado").asString());
+    }
+
+    @Test
+    void edicionParcialDeContactoYConflictoDeCorreo() throws Exception {
+        token = enviar("POST", "auth/registro", registro("contactos@example.test"), 200).get("token").asString();
+        var alta = enviar("POST", "clientes", """
+                {"nombre":"Original","email":"anterior@example.test","telefono":"123"}
+                """, 201);
+        String ruta = "clientes/" + alta.get("id");
+        enviar("PUT", ruta, """
+                {"email":"nuevo@example.test","telefono":"456"}
+                """, 200);
+        var actualizado = consultar(ruta);
+        assertEquals("Original", actualizado.get("nombre").asString());
+        assertEquals("nuevo@example.test", actualizado.get("email").asString());
+        assertEquals("456", actualizado.get("telefono").asString());
+        enviar("POST", "clientes", """
+                {"nombre":"Otro","email":"ocupado@example.test"}
+                """, 201);
+        enviar("PUT", ruta, """
+                {"nombre":"Cambio","email":"ocupado@example.test","telefono":"789"}
+                """, 409);
+        enviar("PUT", ruta, "{\"email\":\"  \"}", 400);
+        enviar("PUT", ruta, "{\"nombre\":\"\"}", 400);
+        assertEquals(actualizado, consultar(ruta));
+    }
+
+    @Test
+    void conservaObligatoriedadDeCadaCampo() throws Exception {
+        token = enviar("POST", "auth/registro", registro("plantillas@example.test"), 200).get("token").asString();
+        var plantilla = enviar("POST", "plantillas", """
+                {"nombre":"Cobro","campos":[
+                    {"nombreKey":"monto","nombreLabel":"Monto","tipo":"NUMERO","requerido":true},
+                    {"nombreKey":"nota","nombreLabel":"Nota","tipo":"TEXTO","requerido":false}
+                ]}
+                """, 200);
+        var campos = consultar("plantillas/" + plantilla.get("id")).get("campos");
+        assertEquals(2, campos.size());
+        var valores = new java.util.HashMap<String, Boolean>();
+        for (var campo : campos) {
+            valores.put(campo.get("nombreKey").asString(), campo.get("requerido").asBoolean());
+        }
+        assertEquals(java.util.Map.of("monto", true, "nota", false), valores);
+    }
+
+    @Test
     void registroAtomicoYAltaDirecta() throws Exception {
         long inicial = despachos.count();
         enviar("POST", "auth/registro", "{}", 400);
@@ -85,6 +158,7 @@ class FlujoLegalHttpTest {
                  "descripcion":"Prueba","camposDinamicos":{"monto":10,"moneda":"MXN"}}
                 """.formatted(cliente.get("id"), tipo, etapas.get(0).get("id")), 200);
         String ruta = "asuntos/" + alta.get("id");
+        enviar("PUT", ruta, "{\"estado\":\"INVALIDO\"}", 400);
         assertEquals("ACTIVO", consultar(ruta).get("estado").asString());
         enviar("POST", "movimientos", """
                 {"asuntoId":%s,"titulo":"Acuerdo","descripcion":"Recibido",

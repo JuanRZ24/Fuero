@@ -1,4 +1,18 @@
-# Fuero · Resultado de P0 y P1
+# Fuero · Estado después de P2
+
+**13 de 14 flujos completos en el alcance probado del backend.** Queda parcial el flujo documental, que requiere comprobar MinIO real e implementar revisión e historial.
+
+| Flujo | Comprobación por HTTP |
+|---|---|
+| Kanban | La tarea pasó de pendiente a en progreso y completada. Repetir el cierre y reabrirla conservó el responsable. El listado y el detalle reflejaron cada cambio. |
+| Clientes | Al actualizar teléfono y correo se conservó el nombre. Un correo duplicado devolvió 409 y se revirtió toda la edición. Nombre y correo en blanco devolvieron 400. |
+| Plantillas | El detalle devolvió el campo obligatorio como verdadero y el opcional como falso, incluso tras recargar desde la base. |
+
+Las pruebas de P2 están en [FlujoLegalHttpTest](api/api/src/test/java/com/lexflow/api/FlujoLegalHttpTest.java) y [DocumentosTest](api/api/src/test/java/com/lexflow/api/DocumentosTest.java). Se usó H2 en memoria. El tablero admite transiciones entre las tres columnas. No se probó una interfaz gráfica.
+
+---
+
+## Histórico de P0 y P1
 
 **10 de 14 flujos completos en el alcance probado. Quedan 4 parciales y 0 bloqueados.**
 
