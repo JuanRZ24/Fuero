@@ -1,8 +1,7 @@
 package com.lexflow.api.security;
 
-import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.MalformedJwtException;
-import io.jsonwebtoken.security.SignatureException;
+import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.exceptions.TokenExpiredException;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -77,7 +76,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // 5. 🔥 EXITO: Solo si TODO salió perfecto y no hubo excepciones, dejamos pasar la petición al Controlador
             filterChain.doFilter(request, response);
 
-        } catch (ExpiredJwtException e) {
+        } catch (TokenExpiredException e) {
             log.warn("🚨 Token expirado: {}", e.getMessage());
             manejarErrorDeSeguridad(response, "El token de acceso ha expirado.", HttpStatus.UNAUTHORIZED);
             
@@ -86,7 +85,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             log.warn("🚨 Token de una cuenta que ya no puede entrar");
             manejarErrorDeSeguridad(response, "La cuenta ya no tiene acceso.", HttpStatus.UNAUTHORIZED);
 
-        } catch (SignatureException | MalformedJwtException e) {
+        } catch (JWTVerificationException e) {
             log.warn("🚨 Token corrupto o firma inválida: {}", e.getMessage());
             manejarErrorDeSeguridad(response, "El token de acceso es inválido.", HttpStatus.UNAUTHORIZED);
             

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
@@ -22,11 +23,15 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** C-1 y M-3: nadie se asciende a ADMINISTRADOR y las reglas de rol sí se aplican. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(locations = "classpath:arranque.properties", properties =
-        "spring.datasource.url=jdbc:h2:mem:autorizacion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE")
+@TestPropertySource(locations = "classpath:arranque.properties", properties = {
+        "spring.datasource.url=jdbc:h2:mem:autorizacion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE",
+        // Fijo, para poder firmar aquí tokens caducados: ${random.uuid} cambia en cada lectura.
+        "jwt.secret=secreto-fijo-de-la-prueba-de-autorizacion"
+})
 class AutorizacionHttpTest {
     @LocalServerPort int port;
     @Autowired JdbcTemplate jdbc;
+    @Value("${jwt.secret}") String secreto;
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient client = HttpClient.newHttpClient();
     private String token;
@@ -144,6 +149,26 @@ class AutorizacionHttpTest {
         assertEquals("Dani", detalle.get("nombre").asString());
     }
 
+    /** B-5: el filtro atrapaba excepciones de una librería que no se usa, así que el motivo se perdía. */
+    @Test
+    void losTokensInvalidosDicenSuMotivo() throws Exception {
+        token = "esto.no.es.un.token";
+        assertEquals("El token de acceso es inválido.",
+                enviar("GET", "usuarios", "", 401).get("error").asString());
+
+        token = com.auth0.jwt.JWT.create().withSubject(correoAdmin)
+                .withExpiresAt(new java.util.Date(System.currentTimeMillis() - 60_000))
+                .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256(secreto));
+        assertEquals("El token de acceso ha expirado.",
+                enviar("GET", "usuarios", "", 401).get("error").asString());
+
+        token = com.auth0.jwt.JWT.create().withSubject(correoAdmin)
+                .withExpiresAt(new java.util.Date(System.currentTimeMillis() + 60_000))
+                .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256("otro-secreto-distinto"));
+        assertEquals("El token de acceso es inválido.",
+                enviar("GET", "usuarios", "", 401).get("error").asString());
+    }
+
     private String ingresar(String correo) throws Exception {
         token = null;
         return enviar("POST", "auth/login", """
@@ -158,8 +183,12 @@ class AutorizacionHttpTest {
         if (token != null) request.header("Authorization", "Bearer " + token);
         var respuesta = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(esperado, respuesta.statusCode(), metodo + " " + ruta + " -> " + respuesta.body());
-        return respuesta.body().isBlank() || esperado >= 400 ? json.createObjectNode()
-                : json.readTree(respuesta.body());
+        if (respuesta.body().isBlank()) return json.createObjectNode();
+        try {
+            return json.readTree(respuesta.body());
+        } catch (RuntimeException noEsJson) {
+            return json.createObjectNode();
+        }
     }
 
     private JsonNode consultar(String ruta) throws Exception {
