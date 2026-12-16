@@ -22,7 +22,9 @@ public class BillingController {
     public record Firma(int usuarios, String mensaje) {}
 
     @GetMapping
-    public BillingService.Summary summary() throws StripeException { return billing.summary(); }
+    public BillingService.Summary summary(Principal user) throws StripeException {
+        return billing.summary(user.getName());
+    }
 
     @PostMapping("/checkout")
     public Map<String,String> checkout(@RequestBody Checkout body, Principal user) throws StripeException {

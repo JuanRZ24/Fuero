@@ -15,7 +15,10 @@ import java.net.*;
 import java.net.http.*;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Set;
+import java.util.concurrent.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.doReturn;
 
@@ -29,28 +32,49 @@ import static org.mockito.Mockito.doReturn;
 class StripeFlowTest {
     @MockitoSpyBean StripeGateway gateway;
     @Autowired SubscriptionRepository subscriptions;
+    @Autowired PruebaGratisRepository pruebas;
     @LocalServerPort int port;
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
+    private final Set<String> clavesCliente = ConcurrentHashMap.newKeySet();
+    private final Set<String> clavesCheckout = ConcurrentHashMap.newKeySet();
     private HttpServer server;
-    private volatile String state = "", checkout = "";
+    private ExecutorService atencion;
+    private volatile String state = "", checkout = "", cliente = "cus_demo";
+    private volatile Runnable duranteStripe;
     private String token;
 
     @BeforeEach void start() throws Exception {
+        clavesCliente.clear();
+        clavesCheckout.clear();
+        duranteStripe = null;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        atencion = Executors.newFixedThreadPool(4);
+        server.setExecutor(atencion);
         server.createContext("/v1/", exchange -> {
             String path = exchange.getRequestURI().getPath();
+            String clave = exchange.getRequestHeaders().getFirst("Idempotency-Key");
             var response = switch (path) {
-                case "/v1/customers" -> "{\"id\":\"cus_demo\",\"object\":\"customer\"}";
+                case "/v1/customers" -> {
+                    clavesCliente.add(String.valueOf(clave));
+                    yield "{\"id\":\"" + cliente + "\",\"object\":\"customer\"}";
+                }
                 case "/v1/prices/price_solo", "/v1/prices/price_equipo", "/v1/prices/price_extra" -> """
                     {"active":true,"currency":"mxn","unit_amount":%d,
                     "recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}
                     """.formatted(path.endsWith("solo") ? 24900 : path.endsWith("extra") ? 4000 : 79900);
-                case "/v1/subscriptions" -> """
-                    {"object":"list","has_more":false,"data":[%s]}
-                    """.formatted(state);
+                case "/v1/subscriptions" -> {
+                    // Permite que otra petición del mismo despacho escriba mientras Stripe responde.
+                    Runnable mientras = duranteStripe;
+                    duranteStripe = null;
+                    if (mientras != null) mientras.run();
+                    yield """
+                        {"object":"list","has_more":false,"data":[%s]}
+                        """.formatted(state);
+                }
                 case "/v1/checkout/sessions" -> {
                     if ("GET".equals(exchange.getRequestMethod())) yield "{\"data\":[]}";
+                    clavesCheckout.add(String.valueOf(clave));
                     checkout = URLDecoder.decode(new String(exchange.getRequestBody().readAllBytes(), UTF_8), UTF_8);
                     yield "{\"url\":\"https://checkout.stripe.com/demo\"}";
                 }
@@ -71,16 +95,40 @@ class StripeFlowTest {
 
     @AfterEach void stop() {
         server.stop(0);
+        atencion.shutdownNow();
         http.close();
     }
 
-    private String post(String path, String body, int expected) throws Exception {
+    private HttpRequest.Builder peticion(String path) {
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/" + path))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body));
+                .header("Content-Type", "application/json");
         if (token != null) req.header("Authorization","Bearer " + token);
-        var result = http.send(req.build(),HttpResponse.BodyHandlers.ofString());
+        return req;
+    }
+
+    private int estado(String path, String body) throws Exception {
+        return http.send(peticion(path).POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
+    private String post(String path, String body, int expected) throws Exception {
+        var result = http.send(peticion(path).POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                HttpResponse.BodyHandlers.ofString());
         assertEquals(expected, result.statusCode(), path);
         return result.body();
+    }
+
+    private String get(String path) throws Exception {
+        var result = http.send(peticion(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, result.statusCode(), path);
+        return result.body();
+    }
+
+    private String registrar(String email) throws Exception {
+        token = null;
+        return json.readTree(post("auth/registro", """
+            {"nombreDespacho":"Demo","nombreAbogado":"Ana","email":"%s","password":"prueba-local"}
+            """.formatted(email), 200)).get("token").asString();
     }
 
     private void notifyStripe() throws Exception {
@@ -97,12 +145,10 @@ class StripeFlowTest {
         assertEquals(204, http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode());
     }
 
-    private Subscription saved() { return subscriptions.findByClienteStripe("cus_demo").orElseThrow(); }
+    private Subscription saved() { return subscriptions.findByClienteStripe(cliente).orElseThrow(); }
 
     @Test void checkoutPruebaRenovacionYCancelacion() throws Exception {
-        token = json.readTree(post("auth/registro", """
-            {"nombreDespacho":"Demo","nombreAbogado":"Ana","email":"stripe@example.test","password":"prueba-local"}
-            """,200)).get("token").asString();
+        token = registrar("stripe@example.test");
         String endpoint = "suscripcion/checkout";
         String team = "{\"plan\":\"DESPACHO\",\"extras\":2}";
         post(endpoint, "{\"plan\":\"SOLO\",\"extras\":2}",400);
@@ -132,5 +178,69 @@ class StripeFlowTest {
         post(endpoint,"{\"plan\":\"SOLO\"}",200);
         assertTrue(checkout.contains("price_solo"));
         assertFalse(checkout.contains("trial_period_days"));
+    }
+
+    @Test void elResumenNoRetieneLaFilaMientrasConsultaAStripe() throws Exception {
+        cliente = "cus_sin_bloqueo";
+        token = registrar("sin-bloqueo@example.test");
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        var paralela = new CompletableFuture<Integer>();
+        // Mientras Stripe contesta el resumen, el mismo despacho debe poder escribir su fila.
+        duranteStripe = () -> {
+            try {
+                paralela.complete(estado("suscripcion/firma", """
+                    {"usuarios":20,"mensaje":"Solicito cotizacion del plan Firma."}"""));
+            } catch (Exception e) {
+                paralela.completeExceptionally(e);
+            }
+        };
+        assertEquals("GRATIS", json.readTree(get("suscripcion")).get("plan").asString());
+        assertEquals(204, paralela.get(20, SECONDS), "la fila seguía bloqueada durante la llamada a Stripe");
+        // Al escribir se relee la fila, así que el resumen no pisa la solicitud concurrente.
+        assertEquals(20, saved().usuariosFirma);
+    }
+
+    @Test void dosCheckoutSimultaneosNoDuplicanClienteNiSesion() throws Exception {
+        cliente = "cus_paralelo";
+        token = registrar("paralelo@example.test");
+        var hilos = Executors.newFixedThreadPool(2);
+        try {
+            var primera = hilos.submit(() -> post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200));
+            var segunda = hilos.submit(() -> post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200));
+            assertTrue(primera.get(30, SECONDS).contains("checkout.stripe.com"));
+            assertTrue(segunda.get(30, SECONDS).contains("checkout.stripe.com"));
+        } finally {
+            hilos.shutdownNow();
+        }
+        assertEquals(1, clavesCliente.size(), "cada cliente se crea con una sola clave de idempotencia");
+        assertEquals(1, clavesCheckout.size(), "cada checkout se crea con una sola clave de idempotencia");
+        assertTrue(clavesCliente.stream().noneMatch("null"::equals));
+        assertEquals(cliente, saved().clienteStripe);
+        assertEquals(1, pruebas.findAll().stream()
+                .filter(p -> p.despachoId.equals(saved().despachoId)).count());
+    }
+
+    @Test void laPruebaGratisNoSeRepiteAlRegistrarOtroDespacho() throws Exception {
+        cliente = "cus_prueba_uno";
+        token = registrar("ana.prueba@gmail.com");
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        assertTrue(checkout.contains("subscription_data[trial_period_days]=30"));
+        // Reintentar con el mismo despacho no gasta la prueba.
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        assertTrue(checkout.contains("subscription_data[trial_period_days]=30"));
+
+        // Mismo buzón con punto y etiqueta: el despacho nuevo ya no tiene prueba.
+        cliente = "cus_prueba_dos";
+        token = registrar("anaprueba+despacho2@gmail.com");
+        assertFalse(json.readTree(get("suscripcion")).get("pruebaDisponible").asBoolean());
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        assertFalse(checkout.contains("trial_period_days"));
+
+        // Límite conocido: un correo distinto sí estrena su propia prueba.
+        cliente = "cus_prueba_tres";
+        token = registrar("otra.prueba@example.test");
+        assertTrue(json.readTree(get("suscripcion")).get("pruebaDisponible").asBoolean());
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        assertTrue(checkout.contains("subscription_data[trial_period_days]=30"));
     }
 }

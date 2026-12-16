@@ -5,7 +5,7 @@
 ## 1. Preparar el entorno de pruebas
 
 1. Usa una base PostgreSQL separada de producción, con el esquema de Fuero ya creado. Haz un respaldo antes de migrar una base existente.
-2. Aplica [001_suscripciones.sql](api/api/migrations/001_suscripciones.sql) antes de arrancar la versión nueva, incluso si dejas los cobros apagados. Hibernate valida la tabla al iniciar. Desde la raíz del repo, con la conexión de prueba elegida en el cliente PostgreSQL, ejecuta `psql -v ON_ERROR_STOP=1 -f api/api/migrations/001_suscripciones.sql`. Comprueba el destino con `SELECT current_database(), current_schema();` antes de ejecutar el archivo.
+2. Aplica [001_suscripciones.sql](api/api/migrations/001_suscripciones.sql) y después [002_prueba_unica.sql](api/api/migrations/002_prueba_unica.sql) antes de arrancar la versión nueva, incluso si dejas los cobros apagados. Hibernate valida las tablas al iniciar. Desde la raíz del repo, con la conexión de prueba elegida en el cliente PostgreSQL, ejecuta `psql -v ON_ERROR_STOP=1 -f api/api/migrations/001_suscripciones.sql` y luego `psql -v ON_ERROR_STOP=1 -f api/api/migrations/002_prueba_unica.sql`. Comprueba el destino con `SELECT current_database(), current_schema();` antes de ejecutar cada archivo. La segunda migración crea `pruebas_gratis` y traslada a esa tabla las pruebas que los despachos ya habían consumido.
 3. Crea tu cuenta de Stripe y usa un [entorno de pruebas](https://docs.stripe.com/testing). Crea tres productos con precio fijo recurrente en pesos mexicanos, cada mes, por unidad, sin tramos ni transformación de cantidades. Copia **los identificadores de precio** que empiezan por `price_`.
 
 | Producto | Precio mensual MXN | Variable en Fuero |
@@ -45,14 +45,17 @@ Usa la dirección exacta que abres en el navegador, sin barra final. Reinicia la
 ## 3. Verificar antes de vender
 
 - Entra en [Planes](http://127.0.0.1:5173/planes) y registra un despacho de prueba. Gratis incluye un usuario y hasta diez expedientes activos. Cerrar uno libera un lugar. Crear plantillas y movimientos requiere plan de pago.
-- En Despacho agrega dos asientos. Verifica siete usuarios y $879 MXN al mes. Completa Checkout con un [método de prueba de Stripe](https://docs.stripe.com/testing#cards). Solo y Despacho ofrecen 30 días de prueba en la primera suscripción de cada despacho.
+- En Despacho agrega dos asientos. Verifica siete usuarios y $879 MXN al mes. Completa Checkout con un [método de prueba de Stripe](https://docs.stripe.com/testing#cards). Solo y Despacho ofrecen 30 días de prueba una sola vez por cliente.
+- La prueba se aparta al abrir el primer Checkout y queda ligada al correo del administrador que la abre, normalizado en minúsculas, sin la etiqueta posterior a `+` y sin puntos en Gmail. Así `ana@gmail.com`, `a.na@gmail.com` y `ana+despacho2@gmail.com` cuentan como el mismo cliente y registrar un despacho nuevo con cualquiera de ellos ya no concede otros 30 días. Reintentar el Checkout del mismo despacho no gasta la prueba, y un Checkout que ya terminó en Stripe tampoco la devuelve. Consulta lo apartado con `SELECT correo, despacho_id, cliente_stripe, fecha FROM pruebas_gratis ORDER BY fecha DESC;`.
+- Límite conocido: un buzón distinto de verdad sí estrena su propia prueba, porque la regla reconoce correos, no personas. Para cerrar ese hueco haría falta comparar la huella de la tarjeta en Stripe al completarse el Checkout, que aún no se implementa.
 - Comprueba que el portal abre para el administrador. Revisa en Stripe la entrega de los eventos y comprueba el estado tras cancelar. La URL de retorno por sí sola no concede acceso. La API vuelve a consultar Stripe al recibir avisos y al abrir el resumen.
+- Ninguna consulta a Stripe se hace con la fila del despacho bloqueada: la API lee lo necesario, cierra la transacción, llama a Stripe y guarda en una transacción corta que vuelve a leer la fila. Abrir el resumen o el Checkout ya no retrasa las demás operaciones del despacho. Dos peticiones simultáneas comparten la clave de idempotencia del cliente y la del intento de compra, así que no se crean dos clientes ni dos sesiones de Checkout; solo se expiran las sesiones abiertas de un intento anterior con otro plan o número de asientos.
 - Prueba con otro despacho. Solo admite un usuario y expedientes ilimitados. Los estados `active` y `trialing` con periodo vigente conceden acceso de pago. Si vence o el pago queda pendiente, los límites vuelven a Gratis. No se borran expedientes ni se desactivan automáticamente usuarios existentes. Se bloquean nuevas altas y reactivaciones que rebasen el cupo.
 - Firma guarda la última solicitud de cada despacho desde 15 usuarios. Para atenderla, consulta `SELECT despacho_id, correo_firma, usuarios_firma, mensaje_firma, fecha_solicitud FROM suscripciones WHERE fecha_solicitud IS NOT NULL ORDER BY fecha_solicitud DESC;`. La cotización, el contacto comercial y el alta personalizada son manuales.
 
 ## 4. Producción
 
-Usa una base distinta de la de pruebas. Respalda y aplica la migración. Crea los precios y configura el portal en modo real. Registra el endpoint público HTTPS `/api/suscripcion/webhook` sin modificar el cuerpo de las solicitudes. Selecciona estos [eventos de suscripciones](https://docs.stripe.com/billing/subscriptions/webhooks).
+Usa una base distinta de la de pruebas. Respalda y aplica las dos migraciones en orden. Crea los precios y configura el portal en modo real. Registra el endpoint público HTTPS `/api/suscripcion/webhook` sin modificar el cuerpo de las solicitudes. Selecciona estos [eventos de suscripciones](https://docs.stripe.com/billing/subscriptions/webhooks).
 
 - `checkout.session.completed`
 - `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`

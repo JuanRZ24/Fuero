@@ -8,6 +8,7 @@ import com.stripe.param.SubscriptionListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import com.stripe.param.checkout.SessionListParams;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -17,6 +18,7 @@ import static org.springframework.http.HttpStatus.*;
 @Component
 @RequiredArgsConstructor
 class StripeGateway {
+    static final String INTENTO = "fuero_intento";
     private final BillingConfig config;
 
     StripeClient client() {
@@ -24,6 +26,7 @@ class StripeGateway {
                 .setReadTimeout(8000).setMaxNetworkRetries(0).build();
     }
 
+    // La clave depende solo del despacho: dos peticiones simultáneas reciben el mismo cliente.
     String customer(long id, String email) throws StripeException {
         var params = CustomerCreateParams.builder().setEmail(email)
                 .putMetadata("despacho", Long.toString(id)).build();
@@ -41,26 +44,40 @@ class StripeGateway {
         return SessionCreateParams.LineItem.builder().setPrice(price).setQuantity(quantity).build();
     }
 
-    String checkout(Subscription s, String plan, int extras) throws StripeException {
+    // Identifica el intento de compra. No cambia entre reintentos con los mismos datos.
+    static String intento(long despachoId, String plan, int extras, boolean prueba) {
+        return "fuero-checkout-" + despachoId + "-" + plan + "-" + extras + (prueba ? "-prueba" : "");
+    }
+
+    String checkout(long despachoId, String customer, String plan, int extras, boolean prueba)
+            throws StripeException {
+        String intento = intento(despachoId, plan, extras, prueba);
         var sessions = client().v1().checkout().sessions();
-        var params = SessionCreateParams.builder().setCustomer(s.clienteStripe)
+        var params = SessionCreateParams.builder().setCustomer(customer)
                 .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
                 .setSuccessUrl(config.getOrigin() + "/suscripcion?resultado=exito")
                 .setCancelUrl(config.getOrigin() + "/suscripcion?resultado=cancelado")
-                .setClientReferenceId(s.despachoId.toString())
+                .setClientReferenceId(Long.toString(despachoId))
+                .putMetadata(INTENTO, intento)
                 .addLineItem("SOLO".equals(plan) ? item(config.getSolo(), 24900, 1)
                                                  : item(config.getDespacho(), 79900, 1));
         if (extras > 0) params.addLineItem(item(config.getExtra(), 4000, extras));
-        var open = sessions.list(SessionListParams.builder().setCustomer(s.clienteStripe)
+        // Solo se expiran las sesiones de otro intento. La del intento en curso se conserva porque
+        // la clave de idempotencia devuelve esa misma sesión y evita abrir dos checkouts a la vez.
+        var open = sessions.list(SessionListParams.builder().setCustomer(customer)
                 .setStatus(SessionListParams.Status.OPEN).build());
         for (var previous : open.getData()) {
-            if (s.despachoId.toString().equals(previous.getClientReferenceId())) sessions.expire(previous.getId());
+            Map<String,String> etiquetas = previous.getMetadata();
+            if (Long.toString(despachoId).equals(previous.getClientReferenceId())
+                    && !intento.equals(etiquetas == null ? null : etiquetas.get(INTENTO)))
+                sessions.expire(previous.getId());
         }
         // Volver a consultar después de expirar la sesión anterior evita duplicar una compra ya finalizada.
-        if (current(s) != null) throw new ResponseStatusException(CONFLICT);
-        if (!s.pruebaUsada) params.setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
+        if (current(customer).activa() != null) throw new ResponseStatusException(CONFLICT);
+        if (prueba) params.setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
                 .setTrialPeriodDays(30L).build());
-        return sessions.create(params.build()).getUrl();
+        return sessions.create(params.build(), RequestOptions.builder()
+                .setIdempotencyKey(intento).build()).getUrl();
     }
 
     String portal(String customer) throws StripeException {
@@ -71,11 +88,15 @@ class StripeGateway {
 
     record State(String id, String status, String plan, int extras, Instant end, boolean cancel) {}
 
-    State current(Subscription local) throws StripeException {
+    /** Lo que Stripe sabe del cliente. pruebaUsada queda en firme aunque la suscripción ya no exista. */
+    record Remote(State activa, boolean pruebaUsada) {}
+
+    Remote current(String customer) throws StripeException {
+        boolean pruebaUsada = false;
         var subscriptions = client().v1().subscriptions().list(SubscriptionListParams.builder()
-                .setCustomer(local.clienteStripe).setStatus(SubscriptionListParams.Status.ALL).setLimit(100L).build());
+                .setCustomer(customer).setStatus(SubscriptionListParams.Status.ALL).setLimit(100L).build());
         for (var sub : subscriptions.autoPagingIterable()) {
-            if ("canceled".equals(sub.getStatus())) local.pruebaUsada = true;
+            if ("canceled".equals(sub.getStatus())) pruebaUsada = true;
             if (Set.of("canceled", "incomplete_expired").contains(sub.getStatus())) continue;
             String plan = null;
             int extras = 0;
@@ -88,10 +109,11 @@ class StripeGateway {
                     end = Instant.ofEpochSecond(line.getCurrentPeriodEnd());
                 }
             }
-            if (plan != null) return new State(sub.getId(), sub.getStatus(), plan,
+            if (plan != null) return new Remote(new State(sub.getId(), sub.getStatus(), plan,
                     plan.equals("DESPACHO") ? extras : 0, end,
-                    Boolean.TRUE.equals(sub.getCancelAtPeriodEnd()) || sub.getCancelAt() != null);
+                    Boolean.TRUE.equals(sub.getCancelAtPeriodEnd()) || sub.getCancelAt() != null),
+                    pruebaUsada || !"incomplete".equals(sub.getStatus()));
         }
-        return null;
+        return new Remote(null, pruebaUsada);
     }
 }
