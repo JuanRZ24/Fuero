@@ -19,7 +19,10 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     List<Usuario> findByRol(RolUsuario rol);
 
-    @Query(value = "SELECT * FROM usuarios WHERE email = :email AND deleted_at IS NULL", nativeQuery = true)
+    // Una cuenta desactivada no entra ni con contraseña correcta ni con un token aún vigente:
+    // de lo contrario el cupo de asientos del plan no sería exigible.
+    @Query(value = "SELECT * FROM usuarios WHERE email = :email AND deleted_at IS NULL AND activo = true",
+            nativeQuery = true)
     Optional<Usuario> findByEmailForLogin(@Param("email") String email);
 
     // La sesión de registro se abre antes de que exista el despacho. Solo para su primer usuario.

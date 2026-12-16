@@ -17,6 +17,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -80,6 +81,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             log.warn("🚨 Token expirado: {}", e.getMessage());
             manejarErrorDeSeguridad(response, "El token de acceso ha expirado.", HttpStatus.UNAUTHORIZED);
             
+        } catch (UsernameNotFoundException e) {
+            // La cuenta se borró o se desactivó después de emitir el token.
+            log.warn("🚨 Token de una cuenta que ya no puede entrar");
+            manejarErrorDeSeguridad(response, "La cuenta ya no tiene acceso.", HttpStatus.UNAUTHORIZED);
+
         } catch (SignatureException | MalformedJwtException e) {
             log.warn("🚨 Token corrupto o firma inválida: {}", e.getMessage());
             manejarErrorDeSeguridad(response, "El token de acceso es inválido.", HttpStatus.UNAUTHORIZED);

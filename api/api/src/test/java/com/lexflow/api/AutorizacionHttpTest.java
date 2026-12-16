@@ -97,6 +97,32 @@ class AutorizacionHttpTest {
         enviar("POST", "plantillas", "{\"nombre\":\"Prohibida\"}", 403);
     }
 
+    /** A-3: desactivar a alguien tiene que cerrarle la puerta, o el cupo de asientos no vale. */
+    @Test
+    void unUsuarioDesactivadoNoEntraNiConservaSuToken() throws Exception {
+        String tokenDani = ingresar(correoProyectista);
+        token = tokenDani;
+        assertEquals(2, consultar("usuarios").size());
+
+        token = tokenAdmin;
+        enviar("PUT", "usuarios/" + idProyectista, "{\"activo\":false}", 200);
+        assertEquals(1, consultar("suscripcion").get("usuarios").asInt(), "deja de ocupar asiento");
+
+        // El token que ya tenía deja de servir y tampoco puede volver a entrar.
+        token = tokenDani;
+        enviar("GET", "usuarios", "", 401);
+        token = null;
+        enviar("POST", "auth/login", """
+                {"email":"%s","password":"prueba-local"}
+                """.formatted(correoProyectista), 400);
+
+        // Al reactivarlo vuelve a entrar con normalidad.
+        token = tokenAdmin;
+        enviar("PUT", "usuarios/" + idProyectista, "{\"activo\":true}", 200);
+        token = ingresar(correoProyectista);
+        assertEquals(2, consultar("usuarios").size());
+    }
+
     /** A-1: la entidad Usuario se serializa tal cual, así que no debe llevar secretos. */
     @Test
     void elUsuarioNoViajaConHashNiTokenDeGoogle() throws Exception {

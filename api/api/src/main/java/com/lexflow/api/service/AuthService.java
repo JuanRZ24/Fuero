@@ -70,6 +70,11 @@ public class AuthService {
             throw new RuntimeException("Error: Credenciales incorrectas.");
         }
 
+        // La consulta ya descarta las cuentas desactivadas; esto lo deja en firme en el servicio.
+        if (!user.isEnabled()) {
+            throw new RuntimeException("Error: Credenciales incorrectas.");
+        }
+
         String token = jwtService.generarToken(user);
 
         RefreshToken refreshToken = createRefreshTokenForUsuario(user);
