@@ -3,7 +3,9 @@ package com.lexflow.api;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -24,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.datasource.url=jdbc:h2:mem:autorizacion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE")
 class AutorizacionHttpTest {
     @LocalServerPort int port;
+    @Autowired JdbcTemplate jdbc;
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient client = HttpClient.newHttpClient();
     private String token;
@@ -92,6 +95,27 @@ class AutorizacionHttpTest {
         // @EnableMethodSecurity activo: un proyectista lee pero no crea.
         assertEquals(1, consultar("plantillas").size());
         enviar("POST", "plantillas", "{\"nombre\":\"Prohibida\"}", 403);
+    }
+
+    /** A-1: la entidad Usuario se serializa tal cual, así que no debe llevar secretos. */
+    @Test
+    void elUsuarioNoViajaConHashNiTokenDeGoogle() throws Exception {
+        jdbc.update("UPDATE usuarios SET google_refresh_token = ? WHERE email = ?",
+                "1//04-token-de-drive", correoProyectista);
+        for (JsonNode usuario : consultar("usuarios")) {
+            for (String secreto : new String[]{"passwordHash", "password", "googleRefreshToken", "authorities"}) {
+                assertFalse(usuario.has(secreto), secreto + " sigue en la respuesta: " + usuario);
+            }
+            assertTrue(usuario.has("email"));
+            assertTrue(usuario.has("rol"));
+            assertTrue(usuario.has("activo"));
+        }
+        var detalle = consultar("usuarios/" + idProyectista);
+        assertFalse(detalle.has("passwordHash"), detalle.toString());
+        assertFalse(detalle.has("googleRefreshToken"), detalle.toString());
+        assertFalse(consultar("usuarios/rol/PROYECTISTA").get(0).has("password"));
+        // El alta sigue aceptando passwordHash: el frontend no cambia.
+        assertEquals("Dani", detalle.get("nombre").asString());
     }
 
     private String ingresar(String correo) throws Exception {

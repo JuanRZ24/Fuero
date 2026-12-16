@@ -12,6 +12,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 
 
@@ -46,6 +47,8 @@ public class Usuario implements UserDetails {
     @Column(nullable = false, unique = true)
     private String email;
 
+    // Se acepta al dar de alta un usuario, pero nunca se devuelve: la respuesta llevaba el bcrypt.
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
@@ -53,6 +56,7 @@ public class Usuario implements UserDetails {
     @Column(nullable = false)
     private RolUsuario rol;
 
+    @JsonIgnore
     @Column(name = "google_refresh_token")
     private String googleRefreshToken;
 
@@ -63,37 +67,46 @@ public class Usuario implements UserDetails {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
     
+    // Lo que sigue es el contrato de UserDetails, no datos del usuario: fuera del JSON.
+    // «password» repetía el hash y «username», «enabled» y «authorities» duplican email, activo y rol.
+    @JsonIgnore
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         // Le pasamos el rol a Spring Security para que sepa si es Admin, Abogado, etc.
         return List.of(new SimpleGrantedAuthority(rol.name()));
     }
 
+    @JsonIgnore
     @Override
     public String getPassword() {
         return this.passwordHash; // O el nombre que le hayas puesto a tu campo de contraseña
     }
 
+    @JsonIgnore
     @Override
     public String getUsername() {
         return this.email; // En LexFlow, el email es el usuario
     }
 
+    @JsonIgnore
     @Override
     public boolean isAccountNonExpired() {
         return true;
     }
 
+    @JsonIgnore
     @Override
     public boolean isAccountNonLocked() {
         return true;
     }
 
+    @JsonIgnore
     @Override
     public boolean isCredentialsNonExpired() {
         return true;
     }
 
+    @JsonIgnore
     @Override
     public boolean isEnabled() {
         return this.activo; // Tu campo booleano que dice si el usuario está activo
