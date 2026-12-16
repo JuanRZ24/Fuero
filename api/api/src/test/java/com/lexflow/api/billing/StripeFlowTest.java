@@ -36,6 +36,8 @@ class StripeFlowTest {
     @MockitoSpyBean EmisorCorreo emisor;
     @Autowired SubscriptionRepository subscriptions;
     @Autowired PruebaGratisRepository pruebas;
+    @Autowired ReconciliacionSuscripciones reconciliacion;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @LocalServerPort int port;
     private final HttpClient http = HttpClient.newHttpClient();
     private final JsonMapper json = JsonMapper.builder().build();
@@ -148,9 +150,20 @@ class StripeFlowTest {
     }
 
     private void notifyStripe() throws Exception {
-        String body = """
+        notificar("""
             {"type":"customer.subscription.updated","livemode":false,"data":{"object":{"customer":"cus_demo"}}}
-            """;
+            """);
+    }
+
+    /** El mismo aviso con identificador de evento, como lo manda Stripe de verdad. */
+    private void notificarConId(String id, String customer) throws Exception {
+        notificar("""
+            {"id":"%s","type":"customer.subscription.updated","livemode":false,
+             "data":{"object":{"customer":"%s"}}}
+            """.formatted(id, customer));
+    }
+
+    private void notificar(String body) throws Exception {
         long ts = Instant.now().getEpochSecond();
         var mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec("whsec_local".getBytes(UTF_8),"HmacSHA256"));
@@ -162,6 +175,47 @@ class StripeFlowTest {
     }
 
     private Subscription saved() { return subscriptions.findByClienteStripe(cliente).orElseThrow(); }
+
+    /** B-3: si se pierde la renovación, el despacho que paga no se queda en Gratis. */
+    @Test void laReconciliacionRecuperaUnaRenovacionPerdida() throws Exception {
+        cliente = "cus_renovacion";
+        token = registrarYConfirmar("renovacion@example.test");
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        String renovada = """
+            {"id":"sub_renueva","status":"active","items":{"data":[
+            {"price":{"id":"price_solo"},"current_period_end":%d}]}}
+            """;
+        state = renovada.formatted(Instant.now().plusSeconds(3600).getEpochSecond());
+        notificarConId("evt_renovacion", cliente);
+        assertEquals("SOLO", saved().vigente());
+
+        // Se pierde el aviso de la renovación: la fila local se queda con el periodo anterior.
+        jdbc.update("UPDATE suscripciones SET fin_periodo = ? WHERE despacho_id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(600)), saved().despachoId);
+        assertEquals("GRATIS", saved().vigente(), "así quedaba el cliente que sí paga");
+
+        // Stripe sí tiene la renovación: la tarea periódica la recupera.
+        state = renovada.formatted(Instant.now().plusSeconds(7200).getEpochSecond());
+        reconciliacion.revisarPeriodosVencidos();
+        assertEquals("SOLO", saved().vigente());
+    }
+
+    /** B-2: reenviar un evento firmado ya no repite la consulta a Stripe ni el bloqueo de la fila. */
+    @Test void elWebhookNoRepiteElTrabajoDeUnEventoReenviado() throws Exception {
+        cliente = "cus_evento";
+        token = registrarYConfirmar("evento@example.test");
+        post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
+        org.mockito.Mockito.clearInvocations(gateway);
+
+        notificarConId("evt_repetido", cliente);
+        notificarConId("evt_repetido", cliente);
+        notificarConId("evt_repetido", cliente);
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(1)).current(cliente);
+
+        // Un evento distinto sí se atiende.
+        notificarConId("evt_siguiente", cliente);
+        org.mockito.Mockito.verify(gateway, org.mockito.Mockito.times(2)).current(cliente);
+    }
 
     @Test void checkoutPruebaRenovacionYCancelacion() throws Exception {
         token = registrarYConfirmar("stripe@example.test");

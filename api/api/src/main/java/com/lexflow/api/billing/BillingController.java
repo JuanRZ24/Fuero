@@ -3,6 +3,7 @@ package com.lexflow.api.billing;
 import com.stripe.exception.StripeException;
 import com.stripe.exception.SignatureVerificationException;
 import com.stripe.net.Webhook;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ public class BillingController {
     private final BillingService billing;
     private final BillingConfig config;
     private final JsonMapper json;
+    private final EventosProcesados eventos;
     public record Checkout(String plan, Integer extras) {}
     public record Firma(int usuarios, String mensaje) {}
 
@@ -40,11 +42,14 @@ public class BillingController {
         billing.requestQuote(body.usuarios(), body.mensaje(), user.getName());
     }
 
+    // El cuerpo se recibe en bytes y se decodifica a UTF-8 aquí: así la verificación de la firma
+    // no depende del juego de caracteres que elija el convertidor de mensajes.
     @PostMapping("/webhook")
     @ResponseStatus(NO_CONTENT)
-    public void webhook(@RequestBody String raw, @RequestHeader("Stripe-Signature") String signature)
+    public void webhook(@RequestBody byte[] cuerpo, @RequestHeader("Stripe-Signature") String signature)
             throws StripeException {
         if (!config.ready()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
+        String raw = new String(cuerpo, StandardCharsets.UTF_8);
         try {
             Webhook.Signature.verifyHeader(raw, signature, config.getWebhook(), 300);
         } catch (SignatureVerificationException | IllegalArgumentException e) {
@@ -52,6 +57,9 @@ public class BillingController {
         }
         var event = json.readTree(raw);
         if (event.path("livemode").asBoolean() != config.isLive()) throw new ResponseStatusException(BAD_REQUEST);
+        // Un reenvío del mismo evento dentro de la ventana de firma no vuelve a consultar a Stripe
+        // ni a bloquear la fila del despacho.
+        if (!eventos.esNuevo(event.path("id").asString(""))) return;
         var type = event.path("type").asString("");
         if (type.startsWith("customer.subscription.") || type.equals("checkout.session.completed")
                 || type.equals("invoice.paid") || type.equals("invoice.payment_failed")) {

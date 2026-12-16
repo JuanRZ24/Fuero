@@ -1,6 +1,7 @@
 package com.lexflow.api.security;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -15,6 +16,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.Arrays;
+import java.util.List;
 
 @Configuration
 @EnableWebSecurity
@@ -24,6 +26,11 @@ import java.util.Arrays;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthFilter;
+
+    // Los orígenes salen de la configuración: en producción es el mismo origen HTTPS público que
+    // usa la facturación (BILLING_ORIGIN). Con allowCredentials(true), «*» no es una opción.
+    @Value("${fuero.cors.origins}")
+    private List<String> origenesPermitidos;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -54,9 +61,11 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
-        
-        // Dejamos pasar a Vite (React) sin importar si usa localhost o la IP
-        configuration.setAllowedOrigins(Arrays.asList("http://localhost:5173", "http://127.0.0.1:5173"));
+
+        if (origenesPermitidos.stream().anyMatch(o -> o.contains("*")))
+            throw new IllegalStateException("fuero.cors.origins no admite comodines: las peticiones "
+                    + "llevan credenciales y un origen abierto deja entrar a cualquier sitio.");
+        configuration.setAllowedOrigins(origenesPermitidos.stream().map(String::strip).toList());
         
         // Métodos permitidos
         configuration.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "DELETE", "OPTIONS"));
