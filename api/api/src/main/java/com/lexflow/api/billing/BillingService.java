@@ -8,12 +8,14 @@ import com.lexflow.api.security.TenantContext;
 import com.lexflow.api.service.VerificacionCorreoService;
 import com.stripe.exception.StripeException;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceException;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -215,11 +217,17 @@ public class BillingService {
 
     /** Aparta la prueba antes de abrir el checkout. Reintentar con el mismo despacho no la gasta. */
     private boolean reservarPrueba(long despachoId, String cliente, String email) {
-        return Boolean.TRUE.equals(escribir(despachoId, s -> {
-            if (!pruebaDisponible(s, email)) return false;
-            if (pruebas.findByDespachoId(despachoId).isEmpty())
-                pruebas.save(new PruebaGratis(PruebaGratis.normalizar(email), despachoId, cliente));
-            return true;
-        }));
+        try {
+            return Boolean.TRUE.equals(escribir(despachoId, s -> {
+                if (!pruebaDisponible(s, email)) return false;
+                if (pruebas.findByDespachoId(despachoId).isEmpty())
+                    pruebas.save(new PruebaGratis(PruebaGratis.normalizar(email), despachoId, cliente));
+                return true;
+            }));
+        } catch (DataIntegrityViolationException | PersistenceException e) {
+            // Otro despacho apartó el mismo buzón a la vez: la restricción única decide y
+            // este checkout sigue adelante sin prueba, en vez de responder 500.
+            return false;
+        }
     }
 }

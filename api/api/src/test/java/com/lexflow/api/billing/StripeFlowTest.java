@@ -44,6 +44,8 @@ class StripeFlowTest {
     private HttpServer server;
     private ExecutorService atencion;
     private volatile String state = "", checkout = "", cliente = "cus_demo";
+    // Para las pruebas con dos despachos a la vez: cada uno necesita su propio cliente de Stripe.
+    private volatile boolean clientePorDespacho;
     private volatile Runnable duranteStripe;
     private String token;
 
@@ -51,6 +53,7 @@ class StripeFlowTest {
         clavesCliente.clear();
         clavesCheckout.clear();
         duranteStripe = null;
+        clientePorDespacho = false;
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         atencion = Executors.newFixedThreadPool(4);
         server.setExecutor(atencion);
@@ -60,7 +63,9 @@ class StripeFlowTest {
             var response = switch (path) {
                 case "/v1/customers" -> {
                     clavesCliente.add(String.valueOf(clave));
-                    yield "{\"id\":\"" + cliente + "\",\"object\":\"customer\"}";
+                    String id = clientePorDespacho && clave != null
+                            ? "cus_" + clave.substring(clave.lastIndexOf('-') + 1) : cliente;
+                    yield "{\"id\":\"" + id + "\",\"object\":\"customer\"}";
                 }
                 case "/v1/prices/price_solo", "/v1/prices/price_equipo", "/v1/prices/price_extra" -> """
                     {"active":true,"currency":"mxn","unit_amount":%d,
@@ -231,6 +236,34 @@ class StripeFlowTest {
                 .filter(p -> p.despachoId.equals(saved().despachoId)).count());
     }
 
+    /** M-1: dos despachos con el mismo buzón no pueden apartar la prueba a la vez. */
+    @Test void dosDespachosNoApartanLaMismaPruebaALaVez() throws Exception {
+        clientePorDespacho = true;
+        String primero = registrarYConfirmar("concurrente@gmail.com");
+        String segundo = registrarYConfirmar("concurr.ente+dos@googlemail.com");
+        var hilos = Executors.newFixedThreadPool(2);
+        try {
+            var unaOtra = hilos.invokeAll(java.util.List.of(
+                    tarea(primero), tarea(segundo)));
+            for (var resultado : unaOtra) assertEquals(200, resultado.get(30, SECONDS));
+        } finally {
+            hilos.shutdownNow();
+        }
+        // Normalizan al mismo buzón: una sola reserva y una sola sesión con prueba.
+        assertEquals(1, pruebas.findAll().stream().filter(p -> "concurrente@gmail.com".equals(p.correo)).count());
+        assertEquals(1, clavesCheckout.stream().filter(c -> c.endsWith("-prueba")).count(),
+                "solo un despacho debe estrenar la prueba: " + clavesCheckout);
+    }
+
+    private Callable<Integer> tarea(String acceso) {
+        return () -> {
+            var peticion = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/suscripcion/checkout"))
+                    .header("Content-Type", "application/json").header("Authorization", "Bearer " + acceso)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"plan\":\"SOLO\"}")).build();
+            return http.send(peticion, HttpResponse.BodyHandlers.discarding()).statusCode();
+        };
+    }
+
     @Test void laPruebaGratisNoSeRepiteAlRegistrarOtroDespacho() throws Exception {
         cliente = "cus_prueba_uno";
         token = registrarYConfirmar("ana.prueba@gmail.com");
@@ -242,7 +275,8 @@ class StripeFlowTest {
 
         // Mismo buzón con punto y etiqueta: el despacho nuevo ya no tiene prueba.
         cliente = "cus_prueba_dos";
-        token = registrarYConfirmar("anaprueba+despacho2@gmail.com");
+        // M-2: googlemail.com es el mismo buzón que gmail.com.
+        token = registrarYConfirmar("anaprueba+despacho2@googlemail.com");
         assertFalse(json.readTree(get("suscripcion")).get("pruebaDisponible").asBoolean());
         post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
         assertFalse(checkout.contains("trial_period_days"));
