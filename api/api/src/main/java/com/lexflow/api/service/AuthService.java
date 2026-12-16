@@ -31,6 +31,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final VerificacionCorreoService verificacion;
 
     @Transactional
     public AuthResponse registerNewDespacho(RegistroDespachoRequest request) {
@@ -51,13 +52,17 @@ public class AuthService {
         usuarioRepository.insertarAdministradorInicial(savedDespacho.getId(), admin.getNombre(),
                 admin.getEmail(), admin.getPasswordHash());
 
+        // La prueba gratis solo se concede a correos confirmados, así que el enlace sale en el alta.
+        verificacion.enviarEnlace(admin.getEmail());
+
         String token = jwtService.generarToken(admin);
         
         return AuthResponse.builder()
         .token(token)
-        .mensaje("Registro exitoso")
+        .mensaje("Registro exitoso. Revisa tu correo para confirmar la dirección.")
         .nombre(admin.getNombre())
         .rol(admin.getRol().name())
+        .correoVerificado(false)
         .build();
     }
 
@@ -85,6 +90,7 @@ public class AuthService {
                 .mensaje("Login exitoso")
                 .nombre(user.getNombre())
                 .rol(user.getRol().name())
+                .correoVerificado(Boolean.TRUE.equals(user.getCorreoVerificado()))
                 .build();
     }
 

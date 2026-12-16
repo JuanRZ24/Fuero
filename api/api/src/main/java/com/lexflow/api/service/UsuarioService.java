@@ -3,6 +3,7 @@ package com.lexflow.api.service;
 import com.lexflow.api.billing.BillingService;
 import com.lexflow.api.model.RolUsuario;
 import com.lexflow.api.model.Usuario;
+import com.lexflow.api.security.PoliticaCredenciales;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -21,12 +22,14 @@ public class UsuarioService {
     private final UsuarioRepository usuarioRepository;
     private final PasswordEncoder passwordEncoder;
     private final BillingService billingService;
+    private final PoliticaCredenciales politica;
 
     public UsuarioService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder,
-                          BillingService billingService) {
+                          BillingService billingService, PoliticaCredenciales politica) {
         this.usuarioRepository = usuarioRepository;
         this.passwordEncoder = passwordEncoder;
         this.billingService = billingService;
+        this.politica = politica;
     }
 
 
@@ -52,6 +55,8 @@ public class UsuarioService {
 
         billingService.exigirCupoUsuario();
         usuario.setActivo(true);
+        // Lombok deja el valor por defecto en el builder, no en el constructor vacío de Jackson.
+        usuario.setCorreoVerificado(false);
         return usuarioRepository.save(usuario);
     }
 

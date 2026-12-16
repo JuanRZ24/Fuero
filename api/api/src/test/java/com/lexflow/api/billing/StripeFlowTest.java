@@ -1,5 +1,7 @@
 package com.lexflow.api.billing;
 
+import com.lexflow.api.CorreosDePrueba;
+import com.lexflow.api.correo.EmisorCorreo;
 import com.stripe.StripeClient;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.*;
@@ -31,6 +33,7 @@ import static org.mockito.Mockito.doReturn;
 })
 class StripeFlowTest {
     @MockitoSpyBean StripeGateway gateway;
+    @MockitoSpyBean EmisorCorreo emisor;
     @Autowired SubscriptionRepository subscriptions;
     @Autowired PruebaGratisRepository pruebas;
     @LocalServerPort int port;
@@ -131,6 +134,14 @@ class StripeFlowTest {
             """.formatted(email), 200)).get("token").asString();
     }
 
+    /** La prueba gratis solo se concede a correos confirmados (A-4). */
+    private String registrarYConfirmar(String email) throws Exception {
+        String acceso = registrar(email);
+        token = null;
+        post("auth/verificar", "{\"token\":\"" + CorreosDePrueba.token(emisor, email) + "\"}", 200);
+        return acceso;
+    }
+
     private void notifyStripe() throws Exception {
         String body = """
             {"type":"customer.subscription.updated","livemode":false,"data":{"object":{"customer":"cus_demo"}}}
@@ -148,7 +159,7 @@ class StripeFlowTest {
     private Subscription saved() { return subscriptions.findByClienteStripe(cliente).orElseThrow(); }
 
     @Test void checkoutPruebaRenovacionYCancelacion() throws Exception {
-        token = registrar("stripe@example.test");
+        token = registrarYConfirmar("stripe@example.test");
         String endpoint = "suscripcion/checkout";
         String team = "{\"plan\":\"DESPACHO\",\"extras\":2}";
         post(endpoint, "{\"plan\":\"SOLO\",\"extras\":2}",400);
@@ -202,7 +213,7 @@ class StripeFlowTest {
 
     @Test void dosCheckoutSimultaneosNoDuplicanClienteNiSesion() throws Exception {
         cliente = "cus_paralelo";
-        token = registrar("paralelo@example.test");
+        token = registrarYConfirmar("paralelo@example.test");
         var hilos = Executors.newFixedThreadPool(2);
         try {
             var primera = hilos.submit(() -> post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200));
@@ -222,7 +233,7 @@ class StripeFlowTest {
 
     @Test void laPruebaGratisNoSeRepiteAlRegistrarOtroDespacho() throws Exception {
         cliente = "cus_prueba_uno";
-        token = registrar("ana.prueba@gmail.com");
+        token = registrarYConfirmar("ana.prueba@gmail.com");
         post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
         assertTrue(checkout.contains("subscription_data[trial_period_days]=30"));
         // Reintentar con el mismo despacho no gasta la prueba.
@@ -231,14 +242,14 @@ class StripeFlowTest {
 
         // Mismo buzón con punto y etiqueta: el despacho nuevo ya no tiene prueba.
         cliente = "cus_prueba_dos";
-        token = registrar("anaprueba+despacho2@gmail.com");
+        token = registrarYConfirmar("anaprueba+despacho2@gmail.com");
         assertFalse(json.readTree(get("suscripcion")).get("pruebaDisponible").asBoolean());
         post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
         assertFalse(checkout.contains("trial_period_days"));
 
-        // Límite conocido: un correo distinto sí estrena su propia prueba.
+        // Límite conocido: un correo distinto, confirmado, sí estrena su propia prueba.
         cliente = "cus_prueba_tres";
-        token = registrar("otra.prueba@example.test");
+        token = registrarYConfirmar("otra.prueba@example.test");
         assertTrue(json.readTree(get("suscripcion")).get("pruebaDisponible").asBoolean());
         post("suscripcion/checkout", "{\"plan\":\"SOLO\"}", 200);
         assertTrue(checkout.contains("subscription_data[trial_period_days]=30"));

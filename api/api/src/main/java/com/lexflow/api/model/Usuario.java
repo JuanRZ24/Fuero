@@ -2,6 +2,7 @@ package com.lexflow.api.model;
 
 import jakarta.persistence.*;
 import lombok.*;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -63,6 +64,22 @@ public class Usuario implements UserDetails {
     @Column(nullable = false)
     @Builder.Default
     private Boolean activo = true;
+
+    // Sin correo confirmado no hay prueba gratis: era la única barrera contra pruebas ilimitadas.
+    // Solo de lectura en el JSON: si el alta pudiera marcarlo, la confirmación no serviría de nada.
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    @Column(name = "correo_verificado", nullable = false)
+    @Builder.Default
+    private Boolean correoVerificado = false;
+
+    // Se guarda la huella SHA-256 del enlace, no el enlace: leer la tabla no confirma cuentas.
+    @JsonIgnore
+    @Column(name = "token_verificacion")
+    private String tokenVerificacion;
+
+    @JsonIgnore
+    @Column(name = "token_verificacion_expira")
+    private Instant tokenVerificacionExpira;
     
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;

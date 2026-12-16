@@ -5,6 +5,7 @@ import com.lexflow.api.model.Despacho;
 import com.lexflow.api.repository.AsuntoRepository;
 import com.lexflow.api.repository.UsuarioRepository;
 import com.lexflow.api.security.TenantContext;
+import com.lexflow.api.service.VerificacionCorreoService;
 import com.stripe.exception.StripeException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -34,6 +35,7 @@ public class BillingService {
     private final PruebaGratisRepository pruebas;
     private final UsuarioRepository usuarios;
     private final AsuntoRepository asuntos;
+    private final VerificacionCorreoService verificacion;
     private final EntityManager em;
     private final TransactionTemplate transacciones;
 
@@ -200,10 +202,14 @@ public class BillingService {
         });
     }
 
-    /** Una sola prueba de 30 días por correo, aunque se registren despachos nuevos. */
+    /**
+     * Una sola prueba de 30 días por correo, aunque se registren despachos nuevos, y solo para
+     * correos confirmados: sin esa comprobación bastaba inventar direcciones para encadenar pruebas.
+     */
     private boolean pruebaDisponible(Subscription s, String email) {
         if (s.pruebaUsada) return false;
         if (pruebas.findByDespachoId(s.despachoId).isPresent()) return true;
+        if (!verificacion.verificado(email)) return false;
         return !pruebas.existsByCorreo(PruebaGratis.normalizar(email));
     }
 

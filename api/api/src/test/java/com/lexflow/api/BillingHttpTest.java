@@ -5,7 +5,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.TestPropertySource;
+import com.lexflow.api.correo.EmisorCorreo;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -30,9 +32,11 @@ import static org.junit.jupiter.api.Assertions.*;
 })
 class BillingHttpTest {
     @LocalServerPort int port;
+    @MockitoSpyBean EmisorCorreo emisor;
     private final JsonMapper json = JsonMapper.builder().build();
     private final HttpClient client = HttpClient.newHttpClient();
     private String token;
+    private String correo;
 
     @Test
     void gratisConservaLecturaPeroNoCreaPlantillasNiMovimientos() throws Exception {
@@ -43,10 +47,11 @@ class BillingHttpTest {
 
     @BeforeEach
     void registrarDespacho() throws Exception {
+        correo = UUID.randomUUID() + "@example.test";
         token = enviar("POST", "auth/registro", """
                 {"nombreDespacho":"Despacho de prueba","nombreAbogado":"Ana",
-                 "email":"%s@example.test","password":"prueba-local"}
-                """.formatted(UUID.randomUUID()), 200).get("token").asString();
+                 "email":"%s","password":"prueba-local"}
+                """.formatted(correo), 200).get("token").asString();
     }
 
     @AfterEach
@@ -75,8 +80,15 @@ class BillingHttpTest {
         assertEquals(1, plan.get("limite").asInt());
         assertEquals(1, plan.get("usuarios").asInt());
         assertEquals(0, plan.get("expedientes").asInt());
-        assertTrue(plan.get("pruebaDisponible").asBoolean());
+        // A-4: sin correo confirmado no hay prueba gratis.
+        assertFalse(plan.get("pruebaDisponible").asBoolean());
         assertFalse(plan.get("disponible").asBoolean());
+
+        String acceso = token;
+        token = null;
+        enviar("POST", "auth/verificar", "{\"token\":\"" + CorreosDePrueba.token(emisor, correo) + "\"}", 200);
+        token = acceso;
+        assertTrue(consultar("suscripcion").get("pruebaDisponible").asBoolean());
     }
 
     @Test
