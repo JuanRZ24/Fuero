@@ -75,6 +75,8 @@ public class AuthController {
             return ResponseEntity.badRequest().body(AuthResponse.builder().mensaje(motivo).build());
         }
         limitador.exigirCupo("registro-ip", http.getRemoteAddr(), seguridad.getIntentosRegistroIp());
+        limitador.exigirCupo("registro-correo", correo.toLowerCase(Locale.ROOT),
+                seguridad.getIntentosRegistroIp());
         request.setEmail(correo);
         try {
             return ResponseEntity.ok(authService.registerNewDespacho(request));
