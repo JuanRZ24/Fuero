@@ -1,5 +1,7 @@
 package com.lexflow.api.service;
 
+import com.lexflow.api.billing.BillingService;
+
 import com.lexflow.api.dto.MovimientoProcesalDTO;
 import com.lexflow.api.model.Asunto;
 import com.lexflow.api.model.MovimientoProcesal;
@@ -16,6 +18,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MovimientoProcesalService {
+    private final BillingService billing;
 
     private final MovimientoProcesalRepository movimientoRepository;
     private final AsuntoRepository asuntoRepository;
@@ -41,6 +44,7 @@ public class MovimientoProcesalService {
 
     @Transactional
     public void createMovement(MovimientoProcesalDTO request, String emailUsuario) {
+        billing.exigirPlanDePago();
         Usuario creator = usuarioRepository.findByEmail(emailUsuario).orElseThrow();
         Asunto asunto = asuntoRepository.findById(request.getAsuntoId()).orElseThrow();
 

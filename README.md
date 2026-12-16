@@ -2,6 +2,10 @@
 
 API para despachos jurídicos. Requiere JDK 21. Los comandos usan PowerShell desde la raíz del repositorio.
 
+## Pagos y suscripciones
+
+Antes de arrancar esta versión sobre PostgreSQL existente, aplica la [migración de suscripciones](api/api/migrations/001_suscripciones.sql). Los cobros y límites comerciales vienen desactivados. Consulta la [guía de Stripe y pruebas](PAGOS.md).
+
 ## Verificar el arranque sin PostgreSQL
 
 ```powershell
