@@ -18,20 +18,21 @@ public class PlantillaController {
 
     private final PlantillaService plantillaService;
 
-    @PreAuthorize("hasAuthority('ROLE_COORDINADOR')") 
+    // Las autoridades se emiten sin prefijo ROLE_ (Usuario.getAuthorities), igual que en SecurityConfig.
+    @PreAuthorize("hasAnyAuthority('ADMINISTRADOR', 'COORDINADOR')")
     @PostMapping
     public ResponseEntity<PlantillaDTO> createPlantilla(@RequestBody PlantillaDTO dto) {
         return ResponseEntity.ok(plantillaService.createPlantilla(dto));
     }
 
-    @PreAuthorize("hasAnyAuthority('ROLE_COORDINADOR', 'ROLE_PROYECTISTA')")
+    @PreAuthorize("hasAnyAuthority('ADMINISTRADOR', 'COORDINADOR', 'PROYECTISTA')")
     @GetMapping
     public ResponseEntity<List<PlantillaDTO>> getPlantillas() {
         return ResponseEntity.ok(plantillaService.getPlantillasByDespacho());
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyAuthority('ROLE_COORDINADOR', 'ROLE_PROYECTISTA')")
+    @PreAuthorize("hasAnyAuthority('ADMINISTRADOR', 'COORDINADOR', 'PROYECTISTA')")
     public ResponseEntity<PlantillaDTO> getPlantillaById(@PathVariable Long id) {
         return ResponseEntity.ok(plantillaService.getById(id));
     }
