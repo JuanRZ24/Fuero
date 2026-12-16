@@ -35,7 +35,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**").permitAll() 
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
+                // La documentación deja de ser pública: era el mapa completo de la API, suscripción
+                // incluida. Además se apaga por configuración salvo en desarrollo (springdoc.*.enabled).
                 .requestMatchers(HttpMethod.POST, "/api/suscripcion/webhook").permitAll()
                 .requestMatchers("/api/suscripcion", "/api/suscripcion/**").hasAuthority("ADMINISTRADOR")
                 // El alta, la edición y la baja de usuarios cambian roles y asientos: solo el administrador.
