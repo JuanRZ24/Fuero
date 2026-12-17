@@ -13,20 +13,23 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestPropertySource("classpath:arranque.properties")
 class ApiApplicationTests {
 
+	/** M-4: el esquema era el inventario completo de la API y estaba abierto a cualquiera. */
 	@Test
-	void publicaDocumentacion(@LocalServerPort int puerto) throws Exception {
-		var uri = URI.create("http://127.0.0.1:" + puerto + "/v3/api-docs");
+	void noPublicaLaDocumentacion(@LocalServerPort int puerto) throws Exception {
 		try (var client = HttpClient.newHttpClient()) {
-			var respuesta = client.send(HttpRequest.newBuilder(uri).build(), HttpResponse.BodyHandlers.ofString());
-			assertEquals(200, respuesta.statusCode());
-			assertTrue(respuesta.body().contains("\"openapi\""));
+			for (String ruta : new String[]{"/v3/api-docs", "/swagger-ui/index.html", "/swagger-ui.html"}) {
+				var uri = URI.create("http://127.0.0.1:" + puerto + ruta);
+				var respuesta = client.send(HttpRequest.newBuilder(uri).build(),
+						HttpResponse.BodyHandlers.ofString());
+				assertNotEquals(200, respuesta.statusCode(), ruta);
+				assertFalse(respuesta.body().contains("\"openapi\""), ruta);
+			}
 		}
 	}
 

@@ -1,5 +1,7 @@
 package com.lexflow.api.service;
 
+import com.lexflow.api.billing.BillingService;
+
 import com.lexflow.api.dto.CampoPlantillaDTO;
 import com.lexflow.api.dto.PlantillaDTO;
 import com.lexflow.api.model.CampoPlantilla;
@@ -17,11 +19,13 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PlantillaService {
+    private final BillingService billing;
 
     private final PlantillaRepository plantillaRepository;
 
     @Transactional
     public PlantillaDTO createPlantilla(PlantillaDTO dto) {
+        billing.exigirPlanDePago();
         
         Plantilla plantilla = Plantilla.builder()
                 .nombre(dto.getNombre())

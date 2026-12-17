@@ -136,10 +136,24 @@ class FlujoLegalHttpTest {
         assertEquals(inicial + 1, despachos.count());
         token = alta.get("token").asString();
         assertEquals("Ana", consultar("usuarios").get(0).get("nombre").asString());
-        var sede = enviar("POST", "despachos", """
-                {"nombre":"Otra sede"}
-                """, 201);
-        assertEquals("Otra sede", consultar("despachos/" + sede.get("id")).get("nombre").asString());
+        // A-2: el alta de despachos solo ocurre en el registro, que también crea su administrador.
+        // Ya no hay manejador para POST: la petición se rechaza antes de llegar al controlador.
+        enviar("POST", "despachos", "{\"nombre\":\"Otra sede\"}", 403);
+        var propios = consultar("despachos");
+        assertEquals(1, propios.size(), "la lista debe traer solo el despacho del token");
+        long propio = propios.get(0).get("id").asLong();
+        assertEquals("Despacho demo", propios.get(0).get("nombre").asString());
+        assertFalse(propios.get(0).has("carpetaDriveId"), propios.get(0).toString());
+        assertEquals("Despacho demo", consultar("despachos/" + propio).get("nombre").asString());
+
+        // El despacho de otro cliente no se lee ni se lista, aunque se adivine su identificador.
+        String ajeno = registro("ajeno@example.test");
+        token = null;
+        enviar("POST", "auth/registro", ajeno, 200);
+        token = alta.get("token").asString();
+        enviar("GET", "despachos/" + (propio + 1), "", 403);
+        enviar("GET", "despachos/" + (propio - 1), "", 403);
+        assertEquals(1, consultar("despachos").size());
     }
 
     @Test

@@ -30,11 +30,36 @@
 		<java.version>21</java.version>
 		<maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
 	</properties>
+	<dependencyManagement>
+		<dependencies>
+			<!-- google-api-client 1.35.0 fija guava 31.1-jre en su POM padre, afectada por
+			     CVE-2023-2976 (directorios temporales legibles por cualquier usuario local).
+			     Corregido en 32.0.0; aquí se fija una versión mantenida. -->
+			<dependency>
+				<groupId>com.google.guava</groupId>
+				<artifactId>guava</artifactId>
+				<version>33.3.1-jre</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+
 	<dependencies>
+		<dependency>
+			<groupId>com.stripe</groupId>
+			<artifactId>stripe-java</artifactId>
+			<version>34.2.0</version>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+
+		<!-- Salida de correo del enlace de confirmación. La implementación se elige con
+		     fuero.correo.emisor; sin SMTP configurado el enlace solo se escribe en el registro. -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
 		</dependency>
 
 		<dependency>
@@ -50,23 +75,7 @@
             <artifactId>spring-dotenv</artifactId>
             <version>4.0.0</version>
         </dependency>
-		<dependency>
-            <groupId>io.jsonwebtoken</groupId>
-            <artifactId>jjwt-api</artifactId>
-            <version>0.11.5</version>
-        </dependency>
-        <dependency>
-            <groupId>io.jsonwebtoken</groupId>
-            <artifactId>jjwt-impl</artifactId>
-            <version>0.11.5</version>
-            <scope>runtime</scope>
-        </dependency>
-        <dependency>
-            <groupId>io.jsonwebtoken</groupId>
-            <artifactId>jjwt-jackson</artifactId>
-            <version>0.11.5</version>
-            <scope>runtime</scope>
-        </dependency>
+		<!-- Los tokens los analiza com.auth0:java-jwt; jjwt era una dependencia muerta. -->
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>

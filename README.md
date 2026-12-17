@@ -2,6 +2,10 @@
 
 API para despachos jurídicos. Requiere JDK 21. Los comandos usan PowerShell desde la raíz del repositorio.
 
+## Pagos y suscripciones
+
+Antes de arrancar esta versión sobre PostgreSQL existente, aplica la [migración de suscripciones](api/api/migrations/001_suscripciones.sql). Los cobros y límites comerciales vienen desactivados. Consulta la [guía de Stripe y pruebas](PAGOS.md).
+
 ## Verificar el arranque sin PostgreSQL
 
 ```powershell
@@ -13,8 +17,10 @@ La primera ejecución puede descargar Maven y dependencias. Las pruebas usan H2 
 
 ## Registro y ciclo del expediente
 
-- `POST /api/auth/registro` crea el despacho y su primer administrador en una sola transacción. Requiere `nombreDespacho`, `nombreAbogado`, `email` y `password`. Un registro incompleto devuelve 400 y un duplicado devuelve 409.
-- `POST /api/despachos` permite dar de alta un despacho por separado con nombre y RFC opcional. No crea un usuario.
+- `POST /api/auth/registro` crea el despacho y su primer administrador en una sola transacción. Requiere `nombreDespacho`, `nombreAbogado`, `email` y `password`. Un registro incompleto devuelve 400, un correo con formato inválido o una contraseña de menos de 10 caracteres devuelven 400, un duplicado devuelve 409 y demasiados registros desde la misma IP devuelven 429. El alta manda un enlace de confirmación del correo; sin confirmarlo no hay prueba gratis (ver [PAGOS.md](PAGOS.md)).
+- `POST /api/auth/verificar` con `{"token":"..."}` —o `GET /api/auth/verificar?token=...`— confirma el correo. `POST /api/auth/verificacion` con `{"email":"..."}` reenvía el enlace y responde 204 siempre.
+- El alta de despachos es solo la del registro. `GET /api/despachos` devuelve únicamente el despacho del token y `GET /api/despachos/{id}` responde 403 para cualquier otro.
+- El alta, la edición y la baja de usuarios (`POST`, `PUT` y `DELETE /api/usuarios/**`) son del rol `ADMINISTRADOR`. Las respuestas de usuario no incluyen `passwordHash` ni `googleRefreshToken`.
 - `POST /api/asuntos` requiere `clienteId`, `tipoAsuntoId` y `etapaProcesalId`. El estado inicial es `ACTIVO`. Los registros antiguos sin estado se muestran como activos.
 - `POST /api/movimientos` acepta `asuntoId`, `titulo`, `descripcion`, y opcionalmente `fechaMovimiento` (fecha y hora local ISO) y `fechaVencimiento` (fecha ISO). Devuelve 201. El historial se consulta con `GET /api/movimientos/asunto/{asuntoId}`.
 - `PUT /api/asuntos/{id}` acepta cambios parciales. Para cerrar envía `{"estado":"CERRADO"}`. Para reabrir envía `{"estado":"ACTIVO"}`. El cierre conserva los movimientos. Cambiar de etapa requiere que pertenezca al tipo de asunto resultante.
@@ -59,7 +65,7 @@ Set-Location api/api
 .\mvnw.cmd spring-boot:run
 ```
 
-Abre [Swagger UI](http://localhost:8080/swagger-ui/index.html). Si el esquema es incompatible, revisa el error de validación antes de modificar la base.
+La documentación viene apagada. Para abrir [Swagger UI](http://localhost:8080/swagger-ui/index.html) en desarrollo, arranca con `SPRINGDOC_ENABLED=true` en el `.env`; aun así exige un token de acceso, así que autentícate con el botón **Authorize**. Si el esquema es incompatible, revisa el error de validación antes de modificar la base.
 
 ## Crear una base local de desarrollo
 

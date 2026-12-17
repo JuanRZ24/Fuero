@@ -39,27 +39,24 @@ public class JwtService {
         return jwtBuilder.sign(algorithm); 
     }
 
+    /**
+     * Comprueba la firma y la caducidad. Propaga las excepciones de com.auth0 (TokenExpiredException,
+     * SignatureVerificationException…) para que el filtro pueda distinguir el motivo: antes se
+     * devolvía null y la petición seguía como anónima, así que el cliente recibía un 403 genérico.
+     */
+    public DecodedJWT verificar(String token) {
+        JWTVerifier verifier = JWT.require(algorithm).build();
+        return verifier.verify(token);
+    }
+
     // Método para leer el token y sacar el correo
     public String extraerEmail(String token) {
-        try {
-            JWTVerifier verifier = JWT.require(algorithm).build();
-            DecodedJWT decodedJWT = verifier.verify(token);
-            return decodedJWT.getSubject(); 
-        } catch (Exception e) {
-            return null; 
-        }
+        return verificar(token).getSubject();
     }
 
     
     public Long extraerDespachoId(String token) {
-        try {
-            JWTVerifier verifier = JWT.require(algorithm).build();
-            DecodedJWT decodedJWT = verifier.verify(token);
-            
-            // Extraemos el claim. Si no existe o es nulo, asLong() devolverá null.
-            return decodedJWT.getClaim("despachoId").asLong();
-        } catch (Exception e) {
-            return null;
-        }
+        // Si el claim no existe o es nulo, asLong() devuelve null.
+        return verificar(token).getClaim("despachoId").asLong();
     }
 }

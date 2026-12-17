@@ -15,4 +15,5 @@ public class AuthResponse {
     private String mensaje;
     private String nombre;
     private String rol;
+    private Boolean correoVerificado; // null en el login antiguo; true cuando el correo ya está confirmado
 }

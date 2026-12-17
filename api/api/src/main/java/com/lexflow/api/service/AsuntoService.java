@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.lexflow.api.billing.BillingService;
 import com.lexflow.api.dto.AsuntoDTO;
 import com.lexflow.api.dto.ClienteDTO;
 import com.lexflow.api.dto.EtapaProcesalDTO;
@@ -45,6 +46,7 @@ public class AsuntoService {
 
     private final EtapaProcesalRepository etapaProcesalRepository;
     private final AsuntoRepository asuntoRepository;
+    private final BillingService billingService;
     private final ClienteRepository clienteRepository;
     private final UsuarioRepository usuarioRepository;
     private final TipoAsuntoRepository tipoAsuntoRepository;
@@ -124,6 +126,7 @@ public class AsuntoService {
         }
         Asunto asunto = Asunto.builder().build();
         aplicarCambios(asunto, dto);
+        billingService.exigirCupoExpediente();
         return mapToDTO(asuntoRepository.save(asunto));
     }
 
@@ -131,6 +134,9 @@ public class AsuntoService {
     public AsuntoDTO update(Long id, AsuntoDTO dto) {
         Asunto asunto = asuntoRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Asunto no encontrado"));
+        if (Asunto.CERRADO.equals(asunto.getEstado()) && Asunto.ACTIVO.equals(dto.getEstado())) {
+            billingService.exigirCupoExpediente();
+        }
         aplicarCambios(asunto, dto);
         return mapToDTO(asuntoRepository.save(asunto));
     }
